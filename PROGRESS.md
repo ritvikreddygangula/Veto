@@ -30,18 +30,18 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 1 (policy engine) done on `feat/policy-engine`, waiting for you to push and merge.
-- **Current branch:** `feat/policy-engine` (24 commits ahead of `main`, including this fix).
-- **Next step:** after you merge, cut `feat/check-api` from the updated `main` and start Part 2 per the roadmap. Carry the notes under "For check-api" in the log.
-- **Blocked on:** you pushing and merging `feat/policy-engine`.
+- **Phase:** Part 2 (check API) done on `feat/check-api`, waiting for you to push and merge.
+- **Current branch:** `feat/check-api` (24 commits ahead of `main`, including this update).
+- **Next step:** after you merge, cut `feat/trace-replay` from the updated `main` and start Part 3 per the roadmap.
+- **Blocked on:** you pushing and merging `feat/check-api`.
 
 ## Branch status
 
 | Part | Branch | Status | Pushed | Merged |
 |---|---|---|---|---|
 | 0 | `chore/project-scaffold` | done | yes | yes (PR #1) |
-| 1 | `feat/policy-engine` | done | no | no |
-| 2 | `feat/check-api` | not started | no | no |
+| 1 | `feat/policy-engine` | done | yes | yes (PR #2) |
+| 2 | `feat/check-api` | done | no | no |
 | 3 | `feat/trace-replay` | not started | no | no |
 | 4 | `feat/python-sdk` | not started | no | no |
 | 5 | `feat/postgres-store` | not started | no | no |
@@ -70,6 +70,9 @@ Key files:
 ## Measured numbers
 
 Only real measurements, with the command, date and hardware.
+
+- Memory store check, no engine, 1000 calls in the run: 0.72 ms (was about 10.5 ms before removing per-check deep copies) | command: an ad hoc timing script on `MemoryStore.check` | date: 2026-11-29 | hardware: Apple M5, 24 GB, Python 3.12.11
+- Worst case found in review: 12 checks of about 1 MB each in one run. Check latency grew from 0.28 s to 2.38 s, and a check in another run waited 2.44 s | command: the reviewer's probe script | date: 2026-11-29 | hardware: same. See D-019.
 
 - Engine evaluate, starter policies, empty history: median 10.7 µs | command: `make bench` | date: 2026-11-29 | hardware: Apple M5, 24 GB, macOS 27.2.1, Python 3.12.11
 - Engine evaluate, starter policies, 100 history entries: median 554 µs | same command, date and hardware. About 70% of it is converting history for CEL on every check, so this is the first thing to optimize.
@@ -145,3 +148,38 @@ Only real measurements, with the command, date and hardware.
   - `perf_counter` is used instead of `perf_counter_ns`
   - the property test does not generate naive datetimes inside history
 - Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate` gives ruff and mypy clean, 138 passed and 2 benchmarks skipped, and `ok: 5 policies, sha256:b983136c41f3`.
+
+### 2026-11-29: Check API (`feat/check-api`)
+
+- Built:
+  - **Store contract and memory store:** `veto.state.base` (the Store contract, `run_state_from`, `json_equal`) and `veto.state.memory.MemoryStore` (a per-run lock, idempotency scoped per run, and the result-reporting rules)
+  - **The API:** `veto.api`, all five endpoints from spec section 9:
+    - every error in the spec format, never 422
+    - strict body parsing and the 1 MiB limit
+    - one JSON access-log line per request
+  - **Serving:** `veto serve` with `--policies`, `--store` and `--slow-eval-warn` and their env vars; `veto.config.parse_duration_ms`
+  - **Walkthrough:** `scripts/walkthrough.sh` (`make walkthrough`) and the README quickstart
+- Ran in parallel: Lane A (memory store) and Lane B (HTTP API) as separate agents in their own worktrees, built against a store contract committed first. The serve wiring followed. Each lane had its own review, and the whole branch had a final review.
+- **Security findings, all fixed:**
+  - A lone UTF-16 surrogate segfaults the CEL C++ engine, so two identical requests could kill the server. Now refused at the API and in the adapter (D-016).
+  - `1e400`, lone surrogates and nesting from 500 to 990 levels were stored and then made `GET /v1/runs` return 500 for good. Now refused at the boundary, along with NUL characters and duplicate JSON keys (D-017).
+  - The memory store left an empty run behind when decide failed, and treated `true` as equal to `1` for idempotency.
+- Performance: removed the deep copy of the whole run on every check, which made a check about 15 times faster at 1000 calls.
+- **Known exposure:** one run with large args slows every run, because history conversion runs on the event loop. It's now logged, and the fix is planned as the first Part 7 item (D-019).
+- Decisions: D-016 (surrogates), D-017 (hostile JSON), D-018 (the first agent_id wins), D-019 (per-run cost).
+- Deferred minors:
+  - two tracebacks logged per 500
+  - latency_us includes the per-run lock wait
+  - an empty idempotency_key is accepted
+  - Content-Type is not checked
+  - the access log has no run_id when validation fails
+  - custom-policy CEL errors can echo arg values at INFO
+  - `[::1]` is treated as non-loopback
+  - long ids are echoed in 404 messages
+  - `..%2F` gives a 307
+  - `make walkthrough` gives no hint when no server is running
+  - the store does not validate `status` itself
+  - a replay after a report returns the updated status
+  - runs are never evicted
+- Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate` gives ruff and mypy clean, 315 passed, 2 benchmarks skipped. The walkthrough against a live server prints `ok: allow, 204, allow, block`.
+- Your optional step: report the surrogate segfault upstream at github.com/cel-expr/cel-python (repro in `tests/engine/test_cel_native_crash.py`).
