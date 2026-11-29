@@ -30,17 +30,17 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 0 (project scaffold) done on `chore/project-scaffold`, waiting for you to push and merge.
-- **Current branch:** `chore/project-scaffold` (17 commits ahead of `main`).
-- **Next step:** after you merge, cut `feat/policy-engine` from the updated `main` and start Part 1 per the roadmap.
-- **Blocked on:** you pushing and merging `chore/project-scaffold`.
+- **Phase:** Part 1 (policy engine) done on `feat/policy-engine`, waiting for you to push and merge.
+- **Current branch:** `feat/policy-engine` (24 commits ahead of `main`).
+- **Next step:** after you merge, cut `feat/check-api` from the updated `main` and start Part 2 per the roadmap. Carry the notes under "For check-api" in the log.
+- **Blocked on:** you pushing and merging `feat/policy-engine`.
 
 ## Branch status
 
 | Part | Branch | Status | Pushed | Merged |
 |---|---|---|---|---|
-| 0 | `chore/project-scaffold` | done | no | no |
-| 1 | `feat/policy-engine` | not started | no | no |
+| 0 | `chore/project-scaffold` | done | yes | yes (PR #1) |
+| 1 | `feat/policy-engine` | done | no | no |
 | 2 | `feat/check-api` | not started | no | no |
 | 3 | `feat/trace-replay` | not started | no | no |
 | 4 | `feat/python-sdk` | not started | no | no |
@@ -69,7 +69,10 @@ Key files:
 
 ## Measured numbers
 
-None yet. Only real measurements go here, with the command, date and hardware.
+Only real measurements, with the command, date and hardware.
+
+- Engine evaluate, starter policies, empty history: median 10.7 µs | command: `make bench` | date: 2026-11-29 | hardware: Apple M5, 24 GB, macOS 27.2.1, Python 3.12.11
+- Engine evaluate, starter policies, 100 history entries: median 554 µs | same command, date and hardware. About 70% of it is converting history for CEL on every check, so this is the first thing to optimize.
 
 ## Log
 
@@ -105,3 +108,40 @@ None yet. Only real measurements go here, with the command, date and hardware.
   - the remaining spec folders get created by the branches that need them
 - The per-request JSON access log moved to `feat/check-api`, where the API middleware lives.
 - Verified: `make lint typecheck test` gives ruff clean, mypy clean, 31 passed (including 3 subprocess integration tests).
+
+### 2026-11-29: Policy engine (`feat/policy-engine`)
+
+- Built:
+  - `veto.policy`: YAML loading and validation, with errors naming the file and policy id, and the policy version hash
+  - `veto.engine.cel`: the only module that touches cel-expr-python
+  - `veto.engine.Engine`: compiles once and evaluates calls against run history, never raising
+  - `policies/starter.yaml`, identical to spec 8.2
+  - the `veto validate` command, a Hypothesis property test (200 examples locally, 2000 in CI), and a benchmark baseline
+- Ran in parallel: Lane A (loader) and Lane B (CEL adapter) ran as separate agents in their own worktrees, and the engine task followed. Each lane got its own review, and the whole branch got a final review.
+- Library facts found and recorded:
+  - D-011: int and double compare natively, so no normalization
+  - D-012: missing keys come back as ERROR values
+  - D-013: nested datetimes need protobuf Timestamps, so `protobuf` is now a dependency
+  - D-009 update: there is a fixed per-expression iteration budget of about 10,000 steps, which fails closed
+- Safety fixes from reviews:
+  - NaN in call args is refused, because it slipped past `amount > 500.0` (D-014)
+  - an oversized int in past calls no longer fails every later call in the run (D-015)
+  - a duplicated YAML key inside a policy is an error, because it could silently turn block into warn
+  - ids with a trailing newline are rejected
+  - deep nesting, permission errors and extreme dates give clean errors
+- Known blemish: commit a65e8bc passes the tests but not mypy (missing protobuf stubs). The next commit fixes it, and history was not rewritten.
+- For check-api:
+  - reject NaN and out-of-range ints at the request boundary
+  - the store must save timezone-aware datetimes
+  - wire `--slow-eval-warn` into `serve`
+  - consider caching converted history per call record (performance)
+  - the per-request JSON access log is still owed from the scaffold branch
+- Deferred minors:
+  - unknown top-level keys in policy files are accepted
+  - `tools: [' ']` and duplicate tool names are accepted
+  - some loader tests assert only the file, not the reason
+  - ints from 2^63 to 2^64-1 become uint in CEL
+  - no tests pin timestamp edge cases (offsets, microseconds, pre-1970)
+  - `perf_counter` is used instead of `perf_counter_ns`
+  - the property test does not generate naive datetimes inside history
+- Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate` gives ruff and mypy clean, 138 passed and 2 benchmarks skipped, and `ok: 5 policies, sha256:b983136c41f3`.
