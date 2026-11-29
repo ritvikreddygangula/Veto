@@ -12,6 +12,7 @@ dependencies = [
     "cel-expr-python==0.1.4",
     "pyyaml",
     "protobuf",
+    "python-ulid",
 ]
 
 [project.scripts]
