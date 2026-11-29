@@ -41,13 +41,32 @@ def new_env() -> CelEnv:
     )
 
 
+def _clean(message: str) -> str:
+    """Drop the library's status-code decoration, keeping the CEL error text."""
+    text = message.strip()
+    for status in ("INVALID_ARGUMENT", "UNKNOWN", "NOT_FOUND"):
+        text = text.removeprefix(f"{status}: ")
+        text = text.removesuffix(f" [{status}]")
+    return text
+
+
 def compile_bool(env: CelEnv, source: str) -> CompiledExpr:
-    return CompiledExpr(source, env.compile(source))
+    """Compile once at load time. Only BOOL and DYN return types are accepted."""
+    try:
+        expression = env.compile(source)
+    except Exception as exc:  # the library raises RuntimeError for parse and check errors
+        raise CelCompileError(_clean(str(exc))) from exc
+    return_type = expression.return_type()
+    if return_type not in (cel.Type.BOOL, cel.Type.DYN):
+        raise CelCompileError(f"expression must return bool, got {return_type.name()}")
+    return CompiledExpr(source, expression)
 
 
 def _to_cel(value: Any) -> Any:
     """Convert nested datetimes, which the library rejects inside maps, to RFC 3339 strings."""
     if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise CelEvalError("datetime must be timezone-aware")
         return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
     if isinstance(value, Mapping):
         return {k: _to_cel(v) for k, v in value.items()}
@@ -58,13 +77,22 @@ def _to_cel(value: Any) -> Any:
 
 def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
     converted = {k: _to_cel(v) if k != "now" else v for k, v in data.items()}
-    return env.Activation(converted)
+    now = converted.get("now")
+    if isinstance(now, datetime) and now.tzinfo is None:
+        raise CelEvalError("datetime must be timezone-aware")
+    try:
+        return env.Activation(converted)
+    except Exception as exc:
+        raise CelEvalError(_clean(str(exc))) from exc
 
 
 def eval_bool(expr: CompiledExpr, activation: CelActivation) -> bool:
-    value = expr._expression.eval(activation)
+    try:
+        value = expr._expression.eval(activation)
+    except Exception as exc:
+        raise CelEvalError(_clean(str(exc))) from exc
     if value.type() == cel.Type.ERROR:
-        raise CelEvalError(str(value.value()))
+        raise CelEvalError(_clean(str(value.value())))
     result = value.value()
     if not isinstance(result, bool):
         raise CelEvalError(f"expected bool, got {value.type().name()}")
