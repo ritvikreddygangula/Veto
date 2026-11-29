@@ -1,3 +1,4 @@
+import hashlib
 import re
 from pathlib import Path
 from typing import Any, cast, get_args
@@ -11,9 +12,6 @@ _ID_RE = re.compile(r"^[a-z0-9_-]+$")
 _KEYS = frozenset({"id", "description", "tools", "effect", "violation", "message", "on_error"})
 _EFFECTS: tuple[str, ...] = get_args(Effect)
 _ON_ERRORS: tuple[str, ...] = get_args(OnError)
-
-# Replaced by a real content hash in the next commit.
-_PLACEHOLDER_VERSION = "sha256:000000000000"
 
 
 def load_policies(path: str | Path) -> PolicySet:
@@ -33,9 +31,12 @@ def load_policies(path: str | Path) -> PolicySet:
 
     policies: list[Policy] = []
     seen: dict[str, str] = {}
+    digest = hashlib.sha256()
     for f in files:
         name = str(f)
-        for policy in _load_file(f):
+        raw = _read(f)
+        digest.update(f.name.encode() + b"\0" + raw + b"\0")
+        for policy in _load_file(f, raw):
             first = seen.get(policy.id)
             if first is not None:
                 raise PolicyError(
@@ -45,18 +46,23 @@ def load_policies(path: str | Path) -> PolicySet:
                 )
             seen[policy.id] = name
             policies.append(policy)
-    return PolicySet(policies=tuple(policies), version=_PLACEHOLDER_VERSION)
+    return PolicySet(policies=tuple(policies), version="sha256:" + digest.hexdigest()[:12])
 
 
-def _load_file(f: Path) -> list[Policy]:
+def _read(f: Path) -> bytes:
+    try:
+        return f.read_bytes()
+    except OSError as e:
+        raise PolicyError(str(f), None, f"cannot read file: {e.strerror or e}") from e
+
+
+def _load_file(f: Path, raw: bytes) -> list[Policy]:
     name = str(f)
     try:
-        doc: Any = yaml.safe_load(f.read_bytes())
+        doc: Any = yaml.safe_load(raw)
     except yaml.YAMLError as e:
         first_line = (str(e).strip().splitlines() or [""])[0]
         raise PolicyError(name, None, f"invalid YAML: {first_line}") from e
-    except OSError as e:
-        raise PolicyError(name, None, f"cannot read file: {e.strerror or e}") from e
 
     if not isinstance(doc, dict):
         raise PolicyError(name, None, "top level must be a mapping")
