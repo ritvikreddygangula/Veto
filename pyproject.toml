@@ -25,6 +25,7 @@ dev = [
     "ruff",
     "mypy",
     "types-PyYAML",
+    "types-protobuf",
     "hypothesis",
     "pytest-benchmark",
 ]
