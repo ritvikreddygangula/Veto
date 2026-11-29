@@ -8,12 +8,18 @@ from datetime import datetime
 from time import perf_counter_ns
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from veto.api.body import parse_body
-from veto.api.errors import from_store_error, install_error_handlers
+from veto.api.errors import install_error_handlers, store_errors
 from veto.api.middleware import BodyLimitMiddleware
-from veto.api.models import CheckRequest, check_json
+from veto.api.models import (
+    CheckRequest,
+    ResultRequest,
+    check_json,
+    policies_json,
+    run_json,
+)
 from veto.engine import Call, Engine, RunState
 from veto.state.base import CheckInput, Decided, Store, utc_now
 
@@ -52,13 +58,25 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
             return Decided(decision, (perf_counter_ns() - t0) // 1000)
 
         inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
-        try:
+        with store_errors():
             record, _ = await store.check(inp, decide)
-        except Exception as exc:
-            api_error = from_store_error(exc)
-            if api_error is None:
-                raise
-            raise api_error from exc
         return JSONResponse(check_json(record))
+
+    @app.post("/v1/calls/{call_id}/result")
+    async def report_result(call_id: str, request: Request) -> Response:
+        body = await parse_body(request, ResultRequest)
+        with store_errors():
+            await store.report_result(call_id, body.status, body.result)
+        return Response(status_code=204)
+
+    @app.get("/v1/runs/{run_id}")
+    async def get_run(run_id: str) -> JSONResponse:
+        with store_errors():
+            view = await store.get_run(run_id)
+        return JSONResponse(run_json(view))
+
+    @app.get("/v1/policies")
+    async def get_policies() -> JSONResponse:
+        return JSONResponse(policies_json(engine.policy_version, engine.policies))
 
     return app

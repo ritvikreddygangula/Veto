@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -39,6 +41,18 @@ def from_store_error(exc: Exception) -> ApiError | None:
     if isinstance(exc, ConflictError):
         return ApiError(409, "conflict", str(exc))
     return None
+
+
+@contextmanager
+def store_errors() -> Iterator[None]:
+    """Turn NotFoundError and ConflictError from the store into API errors."""
+    try:
+        yield
+    except Exception as exc:
+        api_error = from_store_error(exc)
+        if api_error is None:
+            raise
+        raise api_error from exc
 
 
 def error_body(code: str, message: str) -> dict[str, Any]:
