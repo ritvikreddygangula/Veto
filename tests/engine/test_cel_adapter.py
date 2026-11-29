@@ -57,11 +57,10 @@ def test_unknown_variable_rejected_at_compile() -> None:
 
 
 def test_compile_error_is_not_a_runtime_error() -> None:
-    try:
+    with pytest.raises(CelCompileError) as info:
         compile_bool(new_env(), "(")
-    except CelCompileError as exc:
-        assert not isinstance(exc, RuntimeError)
-        assert "[INVALID_ARGUMENT]" not in str(exc)
+    assert not isinstance(info.value, RuntimeError)
+    assert "[INVALID_ARGUMENT]" not in str(info.value)
 
 
 def test_eval_dyn_bool_true() -> None:

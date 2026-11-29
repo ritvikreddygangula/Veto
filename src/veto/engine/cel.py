@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -42,12 +43,22 @@ def new_env() -> CelEnv:
     )
 
 
+_STATUSES = ("INVALID_ARGUMENT", "UNKNOWN", "NOT_FOUND", "INTERNAL", "OUT_OF_RANGE")
+_MAX_MESSAGE = 240
+
+
 def _clean(message: str) -> str:
-    """Drop the library's status-code decoration, keeping the CEL error text."""
+    """Drop the library's status-code decoration and cap the length.
+
+    Some library errors echo the whole input map, which can be megabytes long and
+    contain argument values, so messages are cut to _MAX_MESSAGE characters.
+    """
     text = message.strip()
-    for status in ("INVALID_ARGUMENT", "UNKNOWN", "NOT_FOUND"):
+    for status in _STATUSES:
         text = text.removeprefix(f"{status}: ")
         text = text.removesuffix(f" [{status}]")
+    if len(text) > _MAX_MESSAGE:
+        text = text[:_MAX_MESSAGE] + "... (truncated)"
     return text
 
 
@@ -82,13 +93,31 @@ def _to_cel(value: Any) -> Any:
     return value
 
 
+def _reject_non_finite(value: Any) -> None:
+    """NaN and infinity compare false with every number, so `amount > 500.0` would let
+    a NaN amount through. They are refused in the call being checked (D-014)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise CelEvalError("non-finite number (NaN or infinity) in call args")
+    if isinstance(value, Mapping):
+        for v in value.values():
+            _reject_non_finite(v)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            _reject_non_finite(v)
+
+
 def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
-    converted = {k: _to_cel(v) if k != "now" else v for k, v in data.items()}
-    now = converted.get("now")
+    now = data.get("now")
     if isinstance(now, datetime) and now.tzinfo is None:
         raise CelEvalError("datetime must be timezone-aware")
     try:
+        _reject_non_finite(data.get("call"))
+        converted = {k: _to_cel(v) if k != "now" else v for k, v in data.items()}
         return env.Activation(converted)
+    except CelEvalError:
+        raise
+    except RecursionError as exc:
+        raise CelEvalError("input nested too deeply") from exc
     except Exception as exc:
         raise CelEvalError(_clean(str(exc))) from exc
 
