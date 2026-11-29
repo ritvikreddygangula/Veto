@@ -1,0 +1,39 @@
+version: 1
+policies:
+  - id: refund-requires-order-lookup
+    description: A refund must follow a successful lookup of the same order in this run.
+    tools: [issue_refund]
+    effect: block
+    violation: >-
+      !history.exists(h, h.tool == "lookup_order" && h.status == "succeeded" &&
+      has(h.args.order_id) && has(call.args.order_id) &&
+      h.args.order_id == call.args.order_id)
+    message: issue_refund called without a successful lookup_order for the same order_id in this run.
+
+  - id: refund-amount-cap
+    description: Refunds above 500 are never allowed.
+    tools: [issue_refund]
+    effect: block
+    violation: "!has(call.args.amount) || call.args.amount > 500.0"
+    message: Refund amount is missing or above the 500.0 cap.
+
+  - id: refund-large-needs-approval
+    description: Refunds above 100 need a human.
+    tools: [issue_refund]
+    effect: require_approval
+    violation: "has(call.args.amount) && call.args.amount > 100.0"
+    message: Refund above 100.0 requires approval.
+
+  - id: email-recipient-allowlist
+    description: Emails may only go to the company domain.
+    tools: [send_email]
+    effect: block
+    violation: '!has(call.args.to) || !call.args.to.endsWith("@example.com")'
+    message: Recipient is missing or outside @example.com.
+
+  - id: repeat-call-loop
+    description: Block the third identical attempt of the same tool with the same args.
+    tools: ["*"]
+    effect: block
+    violation: "attempts.filter(a, a.tool == call.tool && a.args == call.args).size() >= 2"
+    message: Same tool called with identical arguments three times in this run.
