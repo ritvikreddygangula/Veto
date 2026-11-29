@@ -1,0 +1,106 @@
+"""A small in-memory Store for API tests. Not the product store: one lock for everything."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from typing import Any
+
+from ulid import ULID
+
+from veto.state.base import (
+    CallRecord,
+    CheckInput,
+    ConflictError,
+    Decide,
+    NotFoundError,
+    RunView,
+    run_state_from,
+    status_for,
+    utc_now,
+)
+
+
+@dataclass
+class _Run:
+    run_id: str
+    agent_id: str
+    started_at: datetime
+    calls: list[CallRecord] = field(default_factory=list)
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._runs: dict[str, _Run] = {}
+        self._calls: dict[str, CallRecord] = {}
+        self.ping_error: Exception | None = None
+        self.closed = False
+
+    async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        async with self._lock:
+            run = self._runs.get(inp.run_id)
+            if run is None:
+                run = _Run(inp.run_id, inp.agent_id, utc_now())
+                self._runs[inp.run_id] = run
+            if inp.idempotency_key is not None:
+                for rec in run.calls:
+                    if rec.idempotency_key == inp.idempotency_key:
+                        if rec.tool != inp.tool or rec.args != inp.args:
+                            raise ConflictError(
+                                "idempotency_key was already used with a different tool or args"
+                            )
+                        return rec, True
+            decided = decide(run_state_from(self._view(run)))
+            rec = CallRecord(
+                call_id=f"call_{ULID()}",
+                run_id=run.run_id,
+                seq=len(run.calls) + 1,
+                tool=inp.tool,
+                args=inp.args,
+                decision=decided.decision.decision,
+                violations=list(decided.decision.violations),
+                policy_version=decided.decision.policy_version,
+                status=status_for(decided.decision.decision),
+                result={},
+                idempotency_key=inp.idempotency_key,
+                latency_us=decided.latency_us,
+                created_at=utc_now(),
+                reported_at=None,
+            )
+            run.calls.append(rec)
+            self._calls[rec.call_id] = rec
+            return rec, False
+
+    async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None:
+        async with self._lock:
+            rec = self._calls.get(call_id)
+            if rec is None:
+                raise NotFoundError(f"call {call_id} not found")
+            if rec.decision != "allow":
+                raise ConflictError(f"call was {rec.decision}, so it never ran")
+            if rec.reported_at is not None:
+                raise ConflictError("a result was already reported for this call")
+            new = replace(rec, status=status, result=result, reported_at=utc_now())
+            run = self._runs[rec.run_id]
+            run.calls[rec.seq - 1] = new
+            self._calls[call_id] = new
+
+    async def get_run(self, run_id: str) -> RunView:
+        async with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                raise NotFoundError(f"run {run_id} not found")
+            return self._view(run)
+
+    async def ping(self) -> None:
+        if self.ping_error is not None:
+            raise self.ping_error
+
+    async def close(self) -> None:
+        self.closed = True
+
+    @staticmethod
+    def _view(run: _Run) -> RunView:
+        return RunView(run.run_id, run.agent_id, run.started_at, list(run.calls))

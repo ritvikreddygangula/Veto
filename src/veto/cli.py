@@ -7,6 +7,7 @@ import ipaddress
 import logging
 import os
 import sys
+from typing import Any
 
 import uvicorn
 
@@ -14,6 +15,7 @@ from veto.api.app import create_app
 from veto.engine import Engine
 from veto.logging import configure_logging
 from veto.policy import PolicyError, load_policies
+from veto.state.base import CallRecord, CheckInput, Decide, RunView, StoreError
 
 log = logging.getLogger("veto")
 
@@ -52,6 +54,25 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _PlaceholderStore:
+    """Stand-in so `veto serve` starts. The next task replaces it with the memory store."""
+
+    async def ping(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        raise StoreError("store not configured")
+
+    async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None:
+        raise StoreError("store not configured")
+
+    async def get_run(self, run_id: str) -> RunView:
+        raise StoreError("store not configured")
+
+
 def _serve(addr: str) -> int:
     try:
         host, port = parse_addr(addr)
@@ -59,12 +80,22 @@ def _serve(addr: str) -> int:
         print(f"veto: {exc}", file=sys.stderr)
         return 2
     configure_logging()
+    policies = os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES
+    try:
+        engine = Engine.from_policy_set(load_policies(policies))
+    except PolicyError as exc:
+        print(f"veto serve: {exc}", file=sys.stderr)
+        return 2
     if not is_loopback(host):
         log.warning(
             "binding %s: the Veto API is unauthenticated and reachable from other machines",
             host,
         )
-    server = uvicorn.Server(uvicorn.Config(create_app(), host=host, port=port, log_config=None))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(engine, _PlaceholderStore()), host=host, port=port, log_config=None
+        )
+    )
     try:
         server.run()
     except SystemExit as exc:
