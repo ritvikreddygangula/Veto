@@ -8,26 +8,47 @@ import yaml
 from veto.policy.errors import PolicyError
 from veto.policy.models import Effect, OnError, Policy, PolicySet
 
-_ID_RE = re.compile(r"^[a-z0-9_-]+$")
+_ID_RE = re.compile(r"[a-z0-9_-]+")
 _KEYS = frozenset({"id", "description", "tools", "effect", "violation", "message", "on_error"})
 _EFFECTS: tuple[str, ...] = get_args(Effect)
 _ON_ERRORS: tuple[str, ...] = get_args(OnError)
 
 
+class _DuplicateKeyError(Exception):
+    def __init__(self, key: object) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects repeated keys instead of silently keeping the last one.
+
+    A repeated key such as two `effect:` lines would otherwise let a copy-paste
+    quietly turn a block policy into a warn policy.
+    """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[object] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(key_node, deep=deep)
+            try:
+                if key in seen:
+                    raise _DuplicateKeyError(key)
+                seen.add(key)
+            except TypeError:
+                continue  # unhashable key: SafeLoader reports it below
+        return super().construct_mapping(node, deep)
+
+
 def load_policies(path: str | Path) -> PolicySet:
     """Load policies from a YAML file, or from every YAML file in a directory."""
     p = Path(path)
-    if not p.exists():
-        raise PolicyError(str(path), None, "not found")
-    if p.is_dir():
-        files = sorted(
-            (f for f in p.iterdir() if f.suffix in (".yaml", ".yml") and f.is_file()),
-            key=lambda f: f.name,
-        )
-        if not files:
-            raise PolicyError(str(path), None, "no .yaml or .yml files")
-    else:
-        files = [p]
+    try:
+        files = _policy_files(p)
+    except OSError as e:
+        raise PolicyError(str(path), None, f"cannot read: {e.strerror or e}") from e
 
     policies: list[Policy] = []
     seen: dict[str, str] = {}
@@ -49,6 +70,20 @@ def load_policies(path: str | Path) -> PolicySet:
     return PolicySet(policies=tuple(policies), version="sha256:" + digest.hexdigest()[:12])
 
 
+def _policy_files(p: Path) -> list[Path]:
+    if not p.exists():
+        raise PolicyError(str(p), None, "not found")
+    if not p.is_dir():
+        return [p]
+    files = sorted(
+        (f for f in p.iterdir() if f.suffix in (".yaml", ".yml") and f.is_file()),
+        key=lambda f: f.name,
+    )
+    if not files:
+        raise PolicyError(str(p), None, "no .yaml or .yml files")
+    return files
+
+
 def _read(f: Path) -> bytes:
     try:
         return f.read_bytes()
@@ -59,7 +94,11 @@ def _read(f: Path) -> bytes:
 def _load_file(f: Path, raw: bytes) -> list[Policy]:
     name = str(f)
     try:
-        doc: Any = yaml.safe_load(raw)
+        doc: Any = yaml.load(raw, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
+    except _DuplicateKeyError as e:
+        raise PolicyError(name, None, f"duplicate key '{e.key}'") from e
+    except RecursionError as e:
+        raise PolicyError(name, None, "invalid YAML: nested too deeply") from e
     except yaml.YAMLError as e:
         first_line = (str(e).strip().splitlines() or [""])[0]
         raise PolicyError(name, None, f"invalid YAML: {first_line}") from e
@@ -91,7 +130,7 @@ def _parse_policy(name: str, index: int, entry: Any) -> Policy:
         raise PolicyError(name, None, f"policy #{index + 1} must be a mapping")
 
     raw_id = entry.get("id")
-    if not isinstance(raw_id, str) or not _ID_RE.match(raw_id):
+    if not isinstance(raw_id, str) or not _ID_RE.fullmatch(raw_id):
         raise PolicyError(name, None, f"policy #{index + 1}: 'id' must match ^[a-z0-9_-]+$")
     pid = raw_id
 
