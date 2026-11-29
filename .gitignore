@@ -17,3 +17,11 @@ data/
 # OS
 .DS_Store
 
+# Build and tool caches
+dist/
+build/
+.mypy_cache/
+.hypothesis/
+.benchmarks/
+.coverage
+htmlcov/
