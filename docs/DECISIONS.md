@@ -100,3 +100,10 @@ Options: let policies handle it (`!(amount <= 500.0)`); refuse non-finite number
 Chosen: refuse them in the call being checked. The activation fails and every applicable policy fails closed.
 Reason: policy authors should not need to know IEEE comparison rules to write a safe cap. Refusing them in history and results too would poison every later call in a run because of one odd tool result. Cost: a NaN inside a past result is still visible to policies. The API should also reject non-finite numbers at the request boundary (check-api branch).
 Revisit when: a real tool needs to send non-finite numbers.
+
+## D-015: Oversized ints in past calls are widened, not refused   (2026-11-29, policy engine)
+Context: CEL ints are 64-bit. The library converts lists lazily, so one int outside int64 and uint64 anywhere in `history` or `attempts` made every policy that walks those lists error. One blocked call with `amount: 2**70`, or a tool result with a 2^64 tracking number, made every later call in the run fail closed.
+Options: refuse them at the API boundary only; widen them to float when building the CEL input; leave them as they are.
+Chosen: widen them to float, or to text if they are too large even for that, in history, attempts and run. The call being checked keeps its ints, so it still fails closed.
+Reason: a guardrail that one bad value can lock up a whole run trains people to work around it. Widening loses precision only on numbers already beyond what CEL can represent. Cost: a policy comparing such a past value exactly may see a rounded float.
+Revisit when: the API rejects out-of-range ints at the boundary, which would make this a second line of defense.
