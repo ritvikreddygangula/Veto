@@ -24,7 +24,7 @@ run:
 	uv run veto serve
 
 validate:
-	@echo "veto validate arrives with the policy engine"
+	uv run veto validate --policies ./policies
 
 replay:
 	@echo "veto test arrives with trace replay"
