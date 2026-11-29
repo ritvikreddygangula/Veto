@@ -7,6 +7,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from typing import Any
 
 from ulid import ULID
 
@@ -95,6 +96,22 @@ class MemoryStore:
             run.records.append(record)
             self._call_run[record.call_id] = inp.run_id
             return _copy(record), False
+
+    async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None:
+        run_id = self._call_run.get(call_id)
+        if run_id is None:
+            raise NotFoundError(f"call {call_id} not found")
+        async with self._lock(run_id):
+            run = self._runs[run_id]
+            i = run.index[call_id]
+            rec = run.records[i]
+            if rec.decision != "allow":
+                raise ConflictError("call was not allowed")
+            if rec.status != "allowed":
+                raise ConflictError("result already reported")
+            run.records[i] = replace(
+                rec, status=status, result=copy.deepcopy(result), reported_at=self._clock()
+            )
 
     async def get_run(self, run_id: str) -> RunView:
         run = self._runs.get(run_id)

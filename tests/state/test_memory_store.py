@@ -208,3 +208,77 @@ async def test_concurrent_same_idempotency_key_creates_one_record() -> None:
     nxt, _ = await store.check(_inp(args={"b": 1}), decide)
     assert nxt.seq == 2
     assert len((await store.get_run("r1")).calls) == 2
+
+
+async def test_report_result_moves_status() -> None:
+    store = MemoryStore(clock=FakeClock())
+    ok, _ = await store.check(_inp(args={"n": 1}), _allow)
+    bad, _ = await store.check(_inp(args={"n": 2}), _allow)
+
+    await store.report_result(ok.call_id, "succeeded", {"id": 5})
+    await store.report_result(bad.call_id, "failed", {"error": "boom"})
+
+    calls = {c.call_id: c for c in (await store.get_run("r1")).calls}
+    assert calls[ok.call_id].status == "succeeded"
+    assert calls[ok.call_id].result == {"id": 5}
+    assert calls[ok.call_id].reported_at is not None
+    assert calls[ok.call_id].reported_at > calls[ok.call_id].created_at
+    assert calls[bad.call_id].status == "failed"
+    assert calls[bad.call_id].result == {"error": "boom"}
+
+
+async def test_reported_result_reaches_history() -> None:
+    store = MemoryStore()
+    seen: list[RunState] = []
+    rec, _ = await store.check(_inp(tool="t1"), _allow)
+    await store.report_result(rec.call_id, "succeeded", {"ok": True})
+    await store.check(_inp(tool="t2"), _capture(seen, "allow"))
+    assert [(h.tool, h.status, h.result) for h in seen[0].history] == [
+        ("t1", "succeeded", {"ok": True})
+    ]
+
+
+async def test_report_unknown_call_is_not_found() -> None:
+    with pytest.raises(NotFoundError):
+        await MemoryStore().report_result("call_missing", "succeeded", {})
+
+
+async def test_report_blocked_call_conflicts() -> None:
+    store = MemoryStore()
+    blocked, _ = await store.check(_inp(), lambda _s: _decided("block"))
+    pending, _ = await store.check(_inp(), lambda _s: _decided("require_approval"))
+    for call in (blocked, pending):
+        with pytest.raises(ConflictError, match="call was not allowed"):
+            await store.report_result(call.call_id, "succeeded", {})
+    assert [c.status for c in (await store.get_run("r1")).calls] == [
+        "blocked",
+        "pending_approval",
+    ]
+
+
+async def test_report_twice_conflicts() -> None:
+    store = MemoryStore()
+    rec, _ = await store.check(_inp(), _allow)
+    await store.report_result(rec.call_id, "succeeded", {"v": 1})
+    with pytest.raises(ConflictError, match="result already reported"):
+        await store.report_result(rec.call_id, "failed", {"v": 2})
+    call = (await store.get_run("r1")).calls[0]
+    assert (call.status, call.result) == ("succeeded", {"v": 1})
+
+
+async def test_concurrent_reports_one_wins() -> None:
+    store = MemoryStore()
+    rec, _ = await store.check(_inp(), _allow)
+    # Create every task first so all 10 are scheduled before any completes.
+    tasks = [
+        asyncio.ensure_future(store.report_result(rec.call_id, "succeeded", {"winner": i}))
+        for i in range(10)
+    ]
+    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+    conflicts = [o for o in outcomes if isinstance(o, ConflictError)]
+    assert len(conflicts) == 9
+    assert sum(o is None for o in outcomes) == 1
+    winner = outcomes.index(None)
+    call = (await store.get_run("r1")).calls[0]
+    assert call.result == {"winner": winner}
+    assert call.status == "succeeded"
