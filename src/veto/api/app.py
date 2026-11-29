@@ -5,14 +5,17 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
+from time import perf_counter_ns
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from veto.api.errors import install_error_handlers
+from veto.api.body import parse_body
+from veto.api.errors import from_store_error, install_error_handlers
 from veto.api.middleware import BodyLimitMiddleware
-from veto.engine import Engine
-from veto.state.base import Store, utc_now
+from veto.api.models import CheckRequest, check_json
+from veto.engine import Call, Engine, RunState
+from veto.state.base import CheckInput, Decided, Store, utc_now
 
 
 def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = utc_now) -> FastAPI:
@@ -36,5 +39,26 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
         except Exception:
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return JSONResponse({"status": "ok"})
+
+    @app.post("/v1/check")
+    async def check(request: Request) -> JSONResponse:
+        body = await parse_body(request, CheckRequest)
+        now = clock()
+        t0 = perf_counter_ns()
+        call = Call(body.run_id, body.agent_id, body.tool, body.args)
+
+        def decide(state: RunState) -> Decided:
+            decision = engine.evaluate(call, state, now)
+            return Decided(decision, (perf_counter_ns() - t0) // 1000)
+
+        inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
+        try:
+            record, _ = await store.check(inp, decide)
+        except Exception as exc:
+            api_error = from_store_error(exc)
+            if api_error is None:
+                raise
+            raise api_error from exc
+        return JSONResponse(check_json(record))
 
     return app

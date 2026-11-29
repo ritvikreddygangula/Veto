@@ -10,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from veto.state.base import ConflictError, NotFoundError
+
 log = logging.getLogger("veto.api")
 
 _CODE_FOR_STATUS = {
@@ -28,6 +30,15 @@ class ApiError(Exception):
         self.status = status
         self.code = code
         self.message = message
+
+
+def from_store_error(exc: Exception) -> ApiError | None:
+    """Map a store failure the client caused. None means it is not the client's doing."""
+    if isinstance(exc, NotFoundError):
+        return ApiError(404, "not_found", str(exc))
+    if isinstance(exc, ConflictError):
+        return ApiError(409, "conflict", str(exc))
+    return None
 
 
 def error_body(code: str, message: str) -> dict[str, Any]:
