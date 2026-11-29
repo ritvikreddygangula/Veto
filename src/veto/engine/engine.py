@@ -113,6 +113,7 @@ class Engine:
             return []
 
         activation: CelActivation | None
+        build_started = time.perf_counter()
         try:
             activation = make_activation(
                 self._env,
@@ -135,6 +136,19 @@ class Engine:
         except Exception as exc:
             log.error("could not build activation: %s", exc, exc_info=True)
             activation = None
+        build_ms = (time.perf_counter() - build_started) * 1000.0
+        if build_ms > self._slow_eval_warn_ms:
+            # Converting the run's history for CEL is per check and grows with the run, so
+            # it is timed on its own: the per-policy timers below do not include it.
+            log.warning(
+                "building policy input slowly",
+                extra={
+                    "run_id": c.run_id,
+                    "duration_ms": build_ms,
+                    "history_len": len(st.history),
+                    "attempts_len": len(st.attempts),
+                },
+            )
 
         out: list[Violation] = []
         for policy, expr in applicable:
