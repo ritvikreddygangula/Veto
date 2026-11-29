@@ -183,10 +183,12 @@ async def test_get_policies_shape(client: httpx.AsyncClient, engine: Engine) -> 
     }
 
 
-async def test_deeply_nested_args_do_not_break_run_readback(client: httpx.AsyncClient) -> None:
+async def test_deeply_nested_args_are_refused_and_server_keeps_working(
+    client: httpx.AsyncClient,
+) -> None:
     depth = 900
     args = '{"a": ' + "[" * depth + "]" * depth + "}"
     body = f'{{"run_id": "deep", "tool": "t", "args": {args}}}'.encode()
-    assert (await client.post("/v1/check", content=body)).status_code == 200
-    assert (await client.get("/v1/runs/deep")).status_code == 200
+    assert (await client.post("/v1/check", content=body)).status_code == 400
+    assert (await client.get("/v1/runs/deep")).status_code == 404
     assert (await client.get("/healthz")).status_code == 200
