@@ -121,3 +121,17 @@ Options: fix each consumer; refuse at the boundary.
 Chosen: refuse at the boundary with 400 `invalid_request`: non-finite numbers, ints outside int64 and uint64, lone surrogates, NUL characters (Postgres text and jsonb refuse them), nesting deeper than 64 levels, and duplicate object keys.
 Reason: one check in one place, before anything is stored. Duplicate keys are refused because a proxy that reads the first `tool` and Veto reading the last would judge different calls. Cost: some unusual but legitimate payloads, such as deeply nested documents, are refused.
 Revisit when: a real tool needs deeper nesting. Raise `MAX_DEPTH` in `veto/api/body.py`.
+
+## D-018: A run keeps the first agent_id   (2026-11-29, check API)
+Context: spec section 9.2 accepts later checks for the same run with a different `agent_id`.
+Options: reject a different agent_id with 409; overwrite it; keep the first.
+Chosen: keep the first value on the run, and accept the call.
+Reason: the spec asks for it, and with no authentication any client can send any `agent_id`, so rejecting would add friction without adding security. Cost: policies read `call.agent_id`, which is the value the request claims, not the run's stored one, so a policy that trusts `call.agent_id` trusts the client.
+Revisit when: authentication exists (backlog item 1). Then the agent id comes from the credential.
+
+## D-019: Per-check cost grows with the run, and one large run can stall others   (2026-11-29, check API)
+Context: every check converts the run's whole history and attempts into CEL values on the single event loop. Final review sent 12 checks of about 1 MB each to one run. Check latency grew from 0.28 s to 2.38 s, and a one-line check in a different run waited 2.44 s.
+Options: cache the converted values per call record; cap the total stored size per run; keep it as is and observe.
+Chosen for now: observe. Building the policy input is timed and logged when it exceeds `--slow-eval-warn`, so the cost is visible.
+Reason: the spec says not to optimize before measuring. This is now measured, but fixing it changes the engine and store contract, which belongs with the benchmarks work. Cost: an unauthenticated client can slow every run by growing one run. Mitigations, in order: a conversion cache per call record, then a per-run size budget.
+Revisit when: benchmarks and packaging (Part 7). This is the first item there.
