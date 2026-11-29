@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from veto.api.errors import install_error_handlers
+from veto.api.middleware import BodyLimitMiddleware
 from veto.engine import Engine
 from veto.state.base import Store, utc_now
 
@@ -26,6 +27,7 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
 
     app = FastAPI(title="Veto", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     install_error_handlers(app)
+    app.add_middleware(BodyLimitMiddleware)
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
