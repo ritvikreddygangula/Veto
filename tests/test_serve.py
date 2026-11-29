@@ -80,3 +80,50 @@ def test_serve_warns_when_binding_non_loopback() -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_serve_walkthrough_end_to_end() -> None:
+    """Spec section 20 Part 2: lookup, report, refund allowed; refund in a fresh run blocked."""
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen(
+        [*VETO, "serve", "--addr", f"127.0.0.1:{port}", "--policies", "policies"],
+        stderr=subprocess.PIPE,
+    )
+    try:
+        _wait_healthy(f"{base}/healthz")
+        with httpx.Client(base_url=base) as c:
+            lookup = c.post(
+                "/v1/check",
+                json={"run_id": "w1", "tool": "lookup_order", "args": {"order_id": "A-1"}},
+            ).json()
+            assert lookup["decision"] == "allow"
+            report = c.post(
+                f"/v1/calls/{lookup['call_id']}/result",
+                json={"status": "succeeded", "result": {"order_id": "A-1"}},
+            )
+            assert report.status_code == 204
+            refund = c.post(
+                "/v1/check",
+                json={
+                    "run_id": "w1",
+                    "tool": "issue_refund",
+                    "args": {"order_id": "A-1", "amount": 42.5},
+                },
+            ).json()
+            assert refund["decision"] == "allow"
+            run = c.get("/v1/runs/w1").json()
+            assert [call["status"] for call in run["calls"]] == ["succeeded", "allowed"]
+            fresh = c.post(
+                "/v1/check",
+                json={
+                    "run_id": "w2",
+                    "tool": "issue_refund",
+                    "args": {"order_id": "A-1", "amount": 42.5},
+                },
+            ).json()
+            assert fresh["decision"] == "block"
+            assert fresh["violations"][0]["policy_id"] == "refund-requires-order-lookup"
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
