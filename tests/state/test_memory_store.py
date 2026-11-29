@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from veto.engine import Decision, RunState, Violation
-from veto.state import CheckInput, Decide, Decided, NotFoundError
+from veto.state import CheckInput, ConflictError, Decide, Decided, NotFoundError
 from veto.state.memory import MemoryStore
 
 T0 = datetime(2026, 11, 29, tzinfo=UTC)
@@ -148,3 +148,63 @@ async def test_ping_and_close_are_noops() -> None:
     store = MemoryStore()
     await store.ping()
     await store.close()
+
+
+class _CountingDecide:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, _: RunState) -> Decided:
+        self.calls += 1
+        return _decided("allow")
+
+
+async def test_idempotent_replay_returns_same_record_without_calling_decide() -> None:
+    store = MemoryStore()
+    decide = _CountingDecide()
+    first, replayed1 = await store.check(_inp(args={"a": 1}, key="k"), decide)
+    second, replayed2 = await store.check(_inp(args={"a": 1}, key="k"), decide)
+    assert (replayed1, replayed2) == (False, True)
+    assert second == first
+    assert decide.calls == 1
+    assert len((await store.get_run("r1")).calls) == 1
+
+
+async def test_idempotency_conflict_on_different_args() -> None:
+    store = MemoryStore()
+    await store.check(_inp(args={"a": 1}, key="k"), _allow)
+    with pytest.raises(ConflictError, match="different tool or args"):
+        await store.check(_inp(args={"a": 2}, key="k"), _allow)
+    with pytest.raises(ConflictError, match="different tool or args"):
+        await store.check(_inp(tool="other", args={"a": 1}, key="k"), _allow)
+    assert len((await store.get_run("r1")).calls) == 1
+
+
+async def test_idempotency_key_is_scoped_per_run() -> None:
+    store = MemoryStore()
+    decide = _CountingDecide()
+    a, replayed_a = await store.check(_inp(run_id="a", key="k"), decide)
+    b, replayed_b = await store.check(_inp(run_id="b", key="k"), decide)
+    assert (replayed_a, replayed_b) == (False, False)
+    assert a.call_id != b.call_id
+    assert decide.calls == 2
+    assert (await store.get_run("a")).calls[0].call_id == a.call_id
+    assert (await store.get_run("b")).calls[0].call_id == b.call_id
+
+
+async def test_concurrent_same_idempotency_key_creates_one_record() -> None:
+    store = MemoryStore()
+    decide = _CountingDecide()
+    # Create every task first so all 20 are scheduled before any completes.
+    tasks = [
+        asyncio.ensure_future(store.check(_inp(args={"a": 1}, key="k"), decide)) for _ in range(20)
+    ]
+    results = await asyncio.gather(*tasks)
+    assert decide.calls == 1
+    assert len({rec.call_id for rec, _ in results}) == 1
+    assert sorted(replayed for _, replayed in results) == [False] + [True] * 19
+    assert {rec.seq for rec, _ in results} == {1}
+    # The next distinct check gets seq 2, so seq advanced exactly once.
+    nxt, _ = await store.check(_inp(args={"b": 1}), decide)
+    assert nxt.seq == 2
+    assert len((await store.get_run("r1")).calls) == 2

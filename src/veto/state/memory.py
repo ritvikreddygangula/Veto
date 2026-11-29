@@ -13,6 +13,7 @@ from ulid import ULID
 from veto.state.base import (
     CallRecord,
     CheckInput,
+    ConflictError,
     Decide,
     NotFoundError,
     RunView,
@@ -28,6 +29,7 @@ class _Run:
     started_at: datetime
     records: list[CallRecord] = field(default_factory=list)
     keys: dict[str, str] = field(default_factory=dict)
+    index: dict[str, int] = field(default_factory=dict)
 
 
 def _copy(rec: CallRecord) -> CallRecord:
@@ -63,6 +65,13 @@ class MemoryStore:
             if run is None:
                 run = _Run(agent_id=inp.agent_id, started_at=self._clock())
                 self._runs[inp.run_id] = run
+            if inp.idempotency_key is not None:
+                stored_id = run.keys.get(inp.idempotency_key)
+                if stored_id is not None:
+                    stored = run.records[run.index[stored_id]]
+                    if stored.tool == inp.tool and stored.args == inp.args:
+                        return _copy(stored), True
+                    raise ConflictError("idempotency_key reused with different tool or args")
             decided = decide(run_state_from(self._view(inp.run_id, run)))
             record = CallRecord(
                 call_id="call_" + str(ULID()),
@@ -80,6 +89,9 @@ class MemoryStore:
                 created_at=self._clock(),
                 reported_at=None,
             )
+            run.index[record.call_id] = len(run.records)
+            if inp.idempotency_key is not None:
+                run.keys[inp.idempotency_key] = record.call_id
             run.records.append(record)
             self._call_run[record.call_id] = inp.run_id
             return _copy(record), False
