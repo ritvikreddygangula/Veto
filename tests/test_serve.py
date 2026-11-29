@@ -63,6 +63,20 @@ def test_serve_port_in_use_exits_nonzero() -> None:
             text=True,
             timeout=15,
         )
-    assert proc.returncode != 0
+    assert proc.returncode == 1  # spec section 13: only 0, 1, 2 are defined
     assert "Traceback" not in proc.stderr
     assert "address already in use" in proc.stderr.lower()
+
+
+def test_serve_warns_when_binding_non_loopback() -> None:
+    port = _free_port()
+    proc = subprocess.Popen([*VETO, "serve", "--addr", f"0.0.0.0:{port}"], stderr=subprocess.PIPE)
+    try:
+        _wait_healthy(f"http://127.0.0.1:{port}/healthz")
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
+        assert proc.stderr is not None
+        assert "unauthenticated" in proc.stderr.read().decode().lower()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
