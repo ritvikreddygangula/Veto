@@ -74,12 +74,35 @@ def compile_bool(env: CelEnv, source: str) -> CompiledExpr:
     return CompiledExpr(source, expression)
 
 
-def _to_cel(value: Any) -> Any:
+_INT_MIN = -(2**63)
+_UINT_MAX = 2**64 - 1
+
+
+def _widen_int(value: int) -> float | str:
+    """An int CEL cannot hold, as a float, or as text if it is too big even for that."""
+    try:
+        return float(value)
+    except OverflowError:
+        return str(value)
+
+
+def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
     """Convert nested datetimes to protobuf Timestamps.
 
     The library rejects a raw datetime inside a map or list but accepts a Timestamp
     message there, and treats it as a native CEL timestamp (D-013).
+
+    With widen_ints, ints outside int64 and uint64 become floats (D-015). This is used
+    for history, attempts and run, so one odd value stored earlier in a run cannot
+    fail every later call. The current call keeps its ints and fails closed instead.
     """
+    if (
+        widen_ints
+        and isinstance(value, int)
+        and not isinstance(value, bool)
+        and not _INT_MIN <= value <= _UINT_MAX
+    ):
+        return _widen_int(value)
     if isinstance(value, datetime):
         if value.tzinfo is None:
             raise CelEvalError("datetime must be timezone-aware")
@@ -87,9 +110,9 @@ def _to_cel(value: Any) -> Any:
         ts.FromDatetime(value.astimezone(UTC))
         return ts
     if isinstance(value, Mapping):
-        return {k: _to_cel(v) for k, v in value.items()}
+        return {k: _to_cel(v, widen_ints=widen_ints) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [_to_cel(v) for v in value]
+        return [_to_cel(v, widen_ints=widen_ints) for v in value]
     return value
 
 
@@ -112,7 +135,9 @@ def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
         raise CelEvalError("datetime must be timezone-aware")
     try:
         _reject_non_finite(data.get("call"))
-        converted = {k: _to_cel(v) if k != "now" else v for k, v in data.items()}
+        converted = {
+            k: v if k == "now" else _to_cel(v, widen_ints=k != "call") for k, v in data.items()
+        }
         return env.Activation(converted)
     except CelEvalError:
         raise
