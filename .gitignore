@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# uv / venv
+.venv/
+
+# Secrets
+.env
+
+# Local data (backups, golden-set candidates, downloaded filings)
+data/
+
+# OS
+.DS_Store
+
+# Internal dev notes, architecture drafts, build-history detail -- not for public use.
+docs/
