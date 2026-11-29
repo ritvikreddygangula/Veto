@@ -30,16 +30,16 @@ Key files:
 
 ## Current state
 
-- **Phase:** planning done, building not started.
-- **Current branch:** `main`. No code yet.
-- **Next step:** cut `chore/project-scaffold` from `main` and run Part 0 per the roadmap.
-- **Blocked on:** the open questions below.
+- **Phase:** Part 0 (project scaffold) done on `chore/project-scaffold`, waiting for you to push and merge.
+- **Current branch:** `chore/project-scaffold` (17 commits ahead of `main`).
+- **Next step:** after you merge, cut `feat/policy-engine` from the updated `main` and start Part 1 per the roadmap.
+- **Blocked on:** you pushing and merging `chore/project-scaffold`.
 
 ## Branch status
 
 | Part | Branch | Status | Pushed | Merged |
 |---|---|---|---|---|
-| 0 | `chore/project-scaffold` | not started | no | no |
+| 0 | `chore/project-scaffold` | done | no | no |
 | 1 | `feat/policy-engine` | not started | no | no |
 | 2 | `feat/check-api` | not started | no | no |
 | 3 | `feat/trace-replay` | not started | no | no |
@@ -64,8 +64,8 @@ Key files:
 ## Open questions
 
 - [x] `docs/` was git-ignored. Decided 2026-11-29: track all of `docs/` (spec, roadmap, plans, decisions, eval log, benchmarks, explainer). The ignore rule is removed from `.gitignore`.
-- [ ] License: MIT unless you say otherwise.
-- [ ] GitHub repo URL for `origin`. You create the repo and add the remote.
+- [x] License: MIT (default, no objection). `LICENSE` committed.
+- [x] `origin` is https://github.com/ritvikreddygangula/Veto.git (already set).
 
 ## Measured numbers
 
@@ -85,3 +85,23 @@ None yet. Only real measurements go here, with the command, date and hardware.
 - Added five edge cases to test (Review Focus in the roadmap): int vs float amounts, concurrent idempotent retries, a double result report, deeply nested JSON, and odd return types in the SDK.
 - Removed `docs/` from `.gitignore` (your call: track everything). Added `PROGRESS.md` (this file) as the running record.
 - Nothing is committed yet. All of this goes into the first commit on `chore/project-scaffold`.
+
+### 2026-11-29: Project scaffold (`chore/project-scaffold`)
+
+- Built the Python package skeleton (src layout, uv, hatchling, Python 3.12.11 managed by uv), the MIT license, the `veto` CLI (`serve` works, while `validate` and `test` print "not implemented yet" and exit 2), `GET /healthz`, JSON logging, the Makefile, GitHub Actions CI, `docs/DECISIONS.md` (D-001 to D-010), the folder layout and the README.
+- Confirmed that `cel-expr-python` 0.1.4 installs and evaluates on macOS arm64. `uv.lock` also has Linux x86_64 wheels for CI.
+- Rulings made:
+  - uvicorn 0.55 re-raises SIGTERM after a graceful shutdown, so the exit status is 143. Kept as is (D-010).
+  - ruff 0.17 reformats Python code blocks inside Markdown, so `docs/` is excluded from ruff.
+- The whole-branch review found no critical issues. Fixed four:
+  - logging crashed on tuple keys, cycles or NaN
+  - no warning was printed when binding a non-loopback address
+  - an empty `VETO_ADDR` broke startup
+  - a bind failure exited with code 3, but the CLI only defines 0, 1 and 2
+- Deferred minors, worth picking up later:
+  - log extras can overwrite core fields
+  - bracketed IPv6 in `--addr` is not handled
+  - `make install` should use `uv sync --locked`
+  - the remaining spec folders get created by the branches that need them
+- The per-request JSON access log moved to `feat/check-api`, where the API middleware lives.
+- Verified: `make lint typecheck test` gives ruff clean, mypy clean, 31 passed (including 3 subprocess integration tests).
