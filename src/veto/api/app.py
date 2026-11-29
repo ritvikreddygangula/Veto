@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 
 from veto.api.body import parse_body
 from veto.api.errors import install_error_handlers, store_errors
-from veto.api.middleware import BodyLimitMiddleware
+from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
     CheckRequest,
     ResultRequest,
@@ -37,6 +37,7 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
     app = FastAPI(title="Veto", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     install_error_handlers(app)
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(AccessLogMiddleware)  # outermost, so it sees 413s
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
@@ -60,6 +61,12 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
         inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
         with store_errors():
             record, _ = await store.check(inp, decide)
+        request.state.log_fields = {
+            "run_id": record.run_id,
+            "tool": record.tool,
+            "decision": record.decision,
+            "policy_ids": [v.policy_id for v in record.violations],
+        }
         return JSONResponse(check_json(record))
 
     @app.post("/v1/calls/{call_id}/result")

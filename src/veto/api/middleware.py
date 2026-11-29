@@ -1,12 +1,17 @@
-"""Pure ASGI middleware: request body limit."""
+"""Pure ASGI middleware: request body limit and access log."""
 
 from __future__ import annotations
+
+import logging
+import time
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from veto.api.errors import error_response
 
 MAX_BODY_BYTES = 1_048_576
+
+access_log = logging.getLogger("veto.access")
 
 
 class _BodyTooLarge(Exception):
@@ -72,3 +77,41 @@ class BodyLimitMiddleware:
             413, "payload_too_large", f"request body exceeds {self.limit} bytes"
         )
         await response(scope, receive, send)
+
+
+class AccessLogMiddleware:
+    """Log one record per request on veto.access.
+
+    Routes add check details (run_id, tool, decision, policy_ids) by setting
+    request.state.log_fields. The query string is never logged.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        start = time.perf_counter()
+        status = 500  # what the client gets if the app raises before responding
+        scope.setdefault("state", {})
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        finally:
+            extra = {
+                "method": scope["method"],
+                "path": scope["path"],
+                "status": status,
+                "duration_ms": round((time.perf_counter() - start) * 1000, 3),
+                **scope["state"].get("log_fields", {}),
+            }
+            access_log.info("request", extra=extra)

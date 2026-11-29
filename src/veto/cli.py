@@ -93,7 +93,11 @@ def _serve(addr: str) -> int:
         )
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(engine, _PlaceholderStore()), host=host, port=port, log_config=None
+            create_app(engine, _PlaceholderStore()),
+            host=host,
+            port=port,
+            log_config=None,
+            access_log=False,
         )
     )
     try:
