@@ -25,3 +25,6 @@ build/
 .benchmarks/
 .coverage
 htmlcov/
+
+# Agent worktrees
+.claude/worktrees/

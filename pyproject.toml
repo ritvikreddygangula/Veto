@@ -10,6 +10,8 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "cel-expr-python==0.1.4",
+    "pyyaml",
+    "protobuf",
 ]
 
 [project.scripts]
@@ -22,6 +24,10 @@ dev = [
     "httpx",
     "ruff",
     "mypy",
+    "types-PyYAML",
+    "types-protobuf",
+    "hypothesis",
+    "pytest-benchmark",
 ]
 
 [build-system]
@@ -33,6 +39,7 @@ packages = ["src/veto"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--benchmark-skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = ["integration: starts real subprocesses or servers"]
@@ -40,7 +47,7 @@ markers = ["integration: starts real subprocesses or servers"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["docs"]
+extend-exclude = ["docs", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

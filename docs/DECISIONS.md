@@ -63,7 +63,8 @@ Context: the first draft had a 50 ms timeout per policy evaluation.
 Options: thread or asyncio timeout around `eval`; no timeout with bounded inputs and logging.
 Chosen: no timeout. Inputs are bounded by the 1 MiB body limit, the worst case is benchmarked, and any evaluation over `--slow-eval-warn` (50 ms) gets logged.
 Reason: `cel-expr-python` 0.1.4 exposes no timeout or cost limit (`cel.Options` has only `enable_pratt_parser`), and a running C++ evaluation cannot be cancelled from Python, so a wrapper timeout would hide work without stopping it. CEL is not Turing-complete, and its cost grows with input size. Cost: one pathological policy can stall the event loop for its full duration.
-Revisit when: the library adds a timeout or iteration limit.
+Revisit when: the library exposes a configurable timeout or cost limit.
+Update (2026-11-29, policy engine): review found the library does enforce a fixed iteration budget per expression, about 10,000 comprehension steps (`INTERNAL: Iteration budget exceeded`). Past it, evaluation errors and the policy fails closed. In practice, a run with more than about 10,000 history entries makes every history-scanning policy violate. That is safe, but it means very long runs need a new run id. Pinned by `test_iteration_budget_fails_closed`.
 
 ## D-010: Exit status after SIGTERM follows uvicorn   (2026-11-29, project scaffold)
 Context: `veto serve` must shut down gracefully on SIGINT and SIGTERM. uvicorn 0.55 completes the graceful shutdown and then re-raises the signal, so the process exits with status 143 (killed by SIGTERM) instead of 0.
@@ -71,3 +72,38 @@ Options: keep uvicorn's behavior; subclass `uvicorn.Server` to swallow the re-ra
 Chosen: keep uvicorn's behavior.
 Reason: shutdown is still graceful (in-flight requests finish, the lifespan shutdown runs), and re-raising the signal is the standard Unix convention that supervisors understand. Subclassing would depend on uvicorn internals. Cost: a supervisor that treats any non-zero exit as a crash would misreport a normal stop.
 Revisit when: a deployment target needs exit status 0 on SIGTERM.
+
+## D-011: No number normalization before CEL   (2026-11-29, policy engine)
+Context: JSON decodes `500` as int and `500.0` as float, and policies compare against double literals such as `500.0`. The spec planned to convert ints to floats if needed.
+Options: normalize every int to float; pass numbers through unchanged.
+Chosen: pass them through.
+Reason: cel-expr-python compares int and double natively. `500 > 500.0` is false and `501 > 500.0` is true, pinned by `test_int_and_double_compare_natively` and `test_int_and_float_amounts_decide_the_same`. Converting would lose precision on large ints for no gain. Cost: ints between 2^63 and 2^64-1 arrive as CEL `uint`, so arithmetic mixing them with ints fails, and that fails closed.
+Revisit when: a policy needs integer arithmetic on very large values.
+
+## D-012: Missing keys and type errors are values, not exceptions   (2026-11-29, policy engine)
+Context: a policy can read a key that is not there, or compare a string with a number.
+Options: rely on exceptions; check both raised exceptions and ERROR values.
+Chosen: the adapter checks both. A raised exception, an `ERROR` value and a non-bool result all become `CelEvalError`, which the engine turns into a violation under `on_error: violate`.
+Reason: cel-expr-python returns an `ERROR` value for a missing key (`NOT_FOUND`), a type mismatch and an out-of-range int, and raises for others, such as the iteration budget. Checking only one would miss the other. Cost: none beyond a type check per evaluation.
+Revisit when: the library changes how it reports errors.
+
+## D-013: Nested datetimes go to CEL as protobuf Timestamps   (2026-11-29, policy engine)
+Context: `history[].at` and `run.started_at` are datetimes nested inside maps. cel-expr-python accepts a datetime only as a top-level variable and rejects one inside a map or list.
+Options: send RFC 3339 strings, so policies write `timestamp(h.at)`; send protobuf `Timestamp` messages, which the library treats as native timestamps.
+Chosen: protobuf `Timestamp`, adding `protobuf` as a runtime dependency.
+Reason: policy authors write exactly what the spec shows (`now - h.at < duration("60s")`), with no adapter quirk to learn. Cost: one more dependency, and a conversion per history entry per check, which shows up in the history-size benchmark.
+Revisit when: the library accepts nested datetimes directly.
+
+## D-014: NaN and infinity are refused in call args   (2026-11-29, policy engine)
+Context: Python's `json` accepts `NaN` and `Infinity`. NaN compares false with every number, so `call.args.amount > 500.0` lets a NaN refund through.
+Options: let policies handle it (`!(amount <= 500.0)`); refuse non-finite numbers in the call being checked; refuse them everywhere.
+Chosen: refuse them in the call being checked. The activation fails and every applicable policy fails closed.
+Reason: policy authors should not need to know IEEE comparison rules to write a safe cap. Refusing them in history and results too would poison every later call in a run because of one odd tool result. Cost: a NaN inside a past result is still visible to policies. The API should also reject non-finite numbers at the request boundary (check-api branch).
+Revisit when: a real tool needs to send non-finite numbers.
+
+## D-015: Oversized ints in past calls are widened, not refused   (2026-11-29, policy engine)
+Context: CEL ints are 64-bit. The library converts lists lazily, so one int outside int64 and uint64 anywhere in `history` or `attempts` made every policy that walks those lists error. One blocked call with `amount: 2**70`, or a tool result with a 2^64 tracking number, made every later call in the run fail closed.
+Options: refuse them at the API boundary only; widen them to float when building the CEL input; leave them as they are.
+Chosen: widen them to float, or to text if they are too large even for that, in history, attempts and run. The call being checked keeps its ints, so it still fails closed.
+Reason: a guardrail that one bad value can lock up a whole run trains people to work around it. Widening loses precision only on numbers already beyond what CEL can represent. Cost: a policy comparing such a past value exactly may see a rounded float.
+Revisit when: the API rejects out-of-range ints at the boundary, which would make this a second line of defense.

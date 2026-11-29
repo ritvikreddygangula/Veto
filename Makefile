@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test run validate replay sdk-test
+.PHONY: install lint format typecheck test bench run validate replay sdk-test
 
 install:
 	uv sync
@@ -17,11 +17,14 @@ typecheck:
 test:
 	uv run pytest -q
 
+bench:
+	uv run pytest tests/bench --benchmark-only --benchmark-enable
+
 run:
 	uv run veto serve
 
 validate:
-	@echo "veto validate arrives with the policy engine"
+	uv run veto validate --policies ./policies
 
 replay:
 	@echo "veto test arrives with trace replay"

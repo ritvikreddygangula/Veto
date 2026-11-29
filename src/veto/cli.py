@@ -11,11 +11,14 @@ import sys
 import uvicorn
 
 from veto.api.app import create_app
+from veto.engine import Engine
 from veto.logging import configure_logging
+from veto.policy import PolicyError, load_policies
 
 log = logging.getLogger("veto")
 
 DEFAULT_ADDR = "127.0.0.1:8080"
+DEFAULT_POLICIES = "./policies"
 
 
 def parse_addr(addr: str) -> tuple[str, int]:
@@ -43,7 +46,8 @@ def _build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--addr", default=os.environ.get("VETO_ADDR") or DEFAULT_ADDR)
 
-    sub.add_parser("validate", help="validate policy files")
+    validate = sub.add_parser("validate", help="validate policy files")
+    validate.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
     sub.add_parser("test", help="replay labeled traces against policies")
     return parser
 
@@ -70,10 +74,23 @@ def _serve(addr: str) -> int:
     return 0 if server.started else 1
 
 
+def _validate(policies: str) -> int:
+    """Load and compile every policy. Print a one-line summary, or the first error."""
+    try:
+        engine = Engine.from_policy_set(load_policies(policies))
+    except PolicyError as exc:
+        print(f"veto validate: {exc}", file=sys.stderr)
+        return 2
+    print(f"ok: {len(engine.policies)} policies, {engine.policy_version}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr)
+    if args.command == "validate":
+        return _validate(args.policies)
     print(f"veto {args.command}: not implemented yet", file=sys.stderr)
     return 2
 
