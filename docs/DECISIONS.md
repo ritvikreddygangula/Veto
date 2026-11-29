@@ -107,3 +107,17 @@ Options: refuse them at the API boundary only; widen them to float when building
 Chosen: widen them to float, or to text if they are too large even for that, in history, attempts and run. The call being checked keeps its ints, so it still fails closed.
 Reason: a guardrail that one bad value can lock up a whole run trains people to work around it. Widening loses precision only on numbers already beyond what CEL can represent. Cost: a policy comparing such a past value exactly may see a rounded float.
 Revisit when: the API rejects out-of-range ints at the boundary, which would make this a second line of defense.
+
+## D-016: Lone surrogates never reach the CEL engine   (2026-11-29, check API)
+Context: Python's `json` accepts `"\ud800"`, a lone UTF-16 surrogate. cel-expr-python 0.1.4 segfaults when map equality meets such a string, as in `repeat-call-loop`'s `a.args == call.args`. A first call passed, and the second identical call killed the process. Found in review and reproduced (exit status -11).
+Options: refuse them at the API only; also refuse or escape them in the adapter.
+Chosen: both. The API refuses them with 400. The adapter refuses them in the call being checked (fail closed) and escapes them with backslashes in earlier calls, the same pattern as D-015.
+Reason: a guardrail that one request can crash is a denial-of-service hole, and the adapter is the only code that talks to the engine, so it must not trust its callers. Cost: a scan of every string per check.
+Revisit when: the library fixes the crash. Report it upstream (cel-expr/cel-python).
+
+## D-017: The API refuses JSON that is valid but hostile   (2026-11-29, check API)
+Context: review found bodies that were accepted and then made `GET /v1/runs/{id}` return 500 permanently: `1e400` (parses to infinity), lone surrogates (cannot be encoded in the response), and nesting from about 500 to 990 levels (overflows the store's recursive copy).
+Options: fix each consumer; refuse at the boundary.
+Chosen: refuse at the boundary with 400 `invalid_request`: non-finite numbers, ints outside int64 and uint64, lone surrogates, NUL characters (Postgres text and jsonb refuse them), nesting deeper than 64 levels, and duplicate object keys.
+Reason: one check in one place, before anything is stored. Duplicate keys are refused because a proxy that reads the first `tool` and Veto reading the last would judge different calls. Cost: some unusual but legitimate payloads, such as deeply nested documents, are refused.
+Revisit when: a real tool needs deeper nesting. Raise `MAX_DEPTH` in `veto/api/body.py`.
