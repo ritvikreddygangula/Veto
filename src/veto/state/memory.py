@@ -18,6 +18,7 @@ from veto.state.base import (
     Decide,
     NotFoundError,
     RunView,
+    json_equal,
     run_state_from,
     status_for,
     utc_now,
@@ -62,18 +63,21 @@ class MemoryStore:
 
     async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
         async with self._lock(inp.run_id):
-            run = self._runs.get(inp.run_id)
-            if run is None:
-                run = _Run(agent_id=inp.agent_id, started_at=self._clock())
-                self._runs[inp.run_id] = run
+            existing = self._runs.get(inp.run_id)
+            # A new run is only stored once its first record is, so a failed decide
+            # or clock leaves nothing behind.
+            run = existing or _Run(agent_id=inp.agent_id, started_at=self._clock())
             if inp.idempotency_key is not None:
                 stored_id = run.keys.get(inp.idempotency_key)
                 if stored_id is not None:
                     stored = run.records[run.index[stored_id]]
-                    if stored.tool == inp.tool and stored.args == inp.args:
+                    if stored.tool == inp.tool and json_equal(stored.args, inp.args):
                         return _copy(stored), True
                     raise ConflictError("idempotency_key reused with different tool or args")
-            decided = decide(run_state_from(self._view(inp.run_id, run)))
+            # The engine is pure, so it reads the stored records directly. Copying the
+            # whole run here made every check O(n) deep copies.
+            view = RunView(inp.run_id, run.agent_id, run.started_at, list(run.records))
+            decided = decide(run_state_from(view))
             record = CallRecord(
                 call_id="call_" + str(ULID()),
                 run_id=inp.run_id,
@@ -95,6 +99,8 @@ class MemoryStore:
                 run.keys[inp.idempotency_key] = record.call_id
             run.records.append(record)
             self._call_run[record.call_id] = inp.run_id
+            if existing is None:
+                self._runs[inp.run_id] = run
             return _copy(record), False
 
     async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None:

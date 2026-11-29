@@ -282,3 +282,46 @@ async def test_concurrent_reports_one_wins() -> None:
     call = (await store.get_run("r1")).calls[0]
     assert call.result == {"winner": winner}
     assert call.status == "succeeded"
+
+
+async def test_failed_decide_leaves_no_run_behind() -> None:
+    store = MemoryStore()
+
+    def boom(_: RunState) -> Decided:
+        raise RuntimeError("engine blew up")
+
+    with pytest.raises(RuntimeError):
+        await store.check(_inp(agent_id="a1"), boom)
+    with pytest.raises(NotFoundError):
+        await store.get_run("r1")
+    record, _ = await store.check(_inp(agent_id="a2"), _allow)
+    assert record.seq == 1
+    assert (await store.get_run("r1")).agent_id == "a2"
+
+
+async def test_idempotency_treats_bool_and_int_as_different() -> None:
+    store = MemoryStore()
+    await store.check(_inp(args={"flag": 1}, key="k"), _allow)
+    with pytest.raises(ConflictError):
+        await store.check(_inp(args={"flag": True}, key="k"), _allow)
+
+
+async def test_idempotency_treats_1_and_1_0_as_equal() -> None:
+    store = MemoryStore()
+    first, _ = await store.check(_inp(args={"amount": 1}, key="k"), _allow)
+    again, replayed = await store.check(_inp(args={"amount": 1.0}, key="k"), _allow)
+    assert replayed
+    assert again.call_id == first.call_id
+
+
+async def test_check_does_not_copy_history_per_call() -> None:
+    """Checks must stay cheap as a run grows: no deep copy of every stored record."""
+    import copy
+    from unittest import mock
+
+    store = MemoryStore()
+    for i in range(50):
+        await store.check(_inp(args={"i": i, "blob": list(range(20))}), _allow)
+    with mock.patch.object(copy, "deepcopy", wraps=copy.deepcopy) as spy:
+        await store.check(_inp(args={"i": 999}), _allow)
+    assert spy.call_count <= 4

@@ -89,6 +89,24 @@ class Store(Protocol):
     async def close(self) -> None: ...
 
 
+def json_equal(a: Any, b: Any) -> bool:
+    """Equality as JSON sees it: true and 1 differ, 1 and 1.0 match, key order is ignored.
+
+    Matches Postgres jsonb equality, so both stores agree on idempotency conflicts.
+    """
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, int | float) and isinstance(b, int | float):
+        return a == b
+    if isinstance(a, dict):
+        return (
+            isinstance(b, dict) and a.keys() == b.keys() and all(json_equal(a[k], b[k]) for k in a)
+        )
+    if isinstance(a, list):
+        return isinstance(b, list) and len(a) == len(b) and all(map(json_equal, a, b))
+    return type(a) is type(b) and a == b
+
+
 def utc_now() -> datetime:
     return datetime.now(UTC)
 
