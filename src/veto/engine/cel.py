@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from cel_expr_python import cel
+from google.protobuf.timestamp_pb2 import Timestamp
 
 CelEnv = Any
 CelActivation = Any
@@ -63,11 +64,17 @@ def compile_bool(env: CelEnv, source: str) -> CompiledExpr:
 
 
 def _to_cel(value: Any) -> Any:
-    """Convert nested datetimes, which the library rejects inside maps, to RFC 3339 strings."""
+    """Convert nested datetimes to protobuf Timestamps.
+
+    The library rejects a raw datetime inside a map or list but accepts a Timestamp
+    message there, and treats it as a native CEL timestamp (D-013).
+    """
     if isinstance(value, datetime):
         if value.tzinfo is None:
             raise CelEvalError("datetime must be timezone-aware")
-        return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        ts = Timestamp()
+        ts.FromDatetime(value.astimezone(UTC))
+        return ts
     if isinstance(value, Mapping):
         return {k: _to_cel(v) for k, v in value.items()}
     if isinstance(value, list | tuple):

@@ -11,6 +11,7 @@ dependencies = [
     "uvicorn",
     "cel-expr-python==0.1.4",
     "pyyaml",
+    "protobuf",
 ]
 
 [project.scripts]

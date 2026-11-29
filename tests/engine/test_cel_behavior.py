@@ -71,23 +71,29 @@ def test_filter_size_and_map_equality() -> None:
     assert run(src, attempts=attempts[1:], **call_with(args)) is False
 
 
-def test_datetime_becomes_timestamp() -> None:
-    """Aware datetimes in nested data work with timestamp(); `now` is a native timestamp."""
-    src = 'now - timestamp(history[0].at) < duration("60s")'
-    recent = [{"at": NOW - timedelta(seconds=30)}]
-    old = [{"at": NOW - timedelta(seconds=90)}]
-    assert run(src, history=recent) is True
-    assert run(src, history=old) is False
+def test_nested_datetime_is_a_native_timestamp() -> None:
+    """Aware datetimes nested in history and run support timestamp arithmetic as spec 8.1 writes it.
 
-
-def test_nested_datetime_is_not_a_native_timestamp() -> None:
-    """The library cannot take a datetime inside a map, so the adapter sends an RFC 3339 string.
-
-    This means `now - h.at` fails with a no-matching-overload error: policies must
-    write `timestamp(h.at)`. A native fix needs protobuf's Timestamp (not a dependency).
+    The library rejects a raw datetime inside a map, so the adapter sends protobuf Timestamps.
     """
-    with pytest.raises(CelEvalError, match="No matching overloads"):
-        run('now - history[0].at < duration("60s")', history=[{"at": NOW}])
+    src = 'now - history[0].at < duration("60s")'
+    assert run(src, history=[{"at": NOW - timedelta(seconds=30)}]) is True
+    assert run(src, history=[{"at": NOW - timedelta(seconds=90)}]) is False
+    started = {"started_at": NOW - timedelta(hours=2)}
+    assert run('now - run.started_at > duration("1h")', run=started) is True
+
+
+def test_spec_rate_limit_example_evaluates() -> None:
+    """The rate-limit example from spec section 8.2 works unchanged."""
+    src = 'history.filter(h, h.tool == call.tool && now - h.at < duration("60s")).size() >= 10'
+    recent = [{"tool": "t", "at": NOW - timedelta(seconds=i)} for i in range(10)]
+    assert run(src, history=recent) is True
+    assert run(src, history=recent[:9]) is False
+
+
+def test_naive_nested_datetime_is_eval_error() -> None:
+    with pytest.raises(CelEvalError, match="timezone-aware"):
+        run("true", history=[{"at": datetime(2026, 1, 1)}])
 
 
 def test_top_level_now_is_a_native_timestamp() -> None:
