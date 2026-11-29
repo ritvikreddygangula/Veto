@@ -152,7 +152,11 @@ def test_slow_eval_logs_warning(caplog: pytest.LogCaptureFixture) -> None:
     e = engine(pol("p", "true"), slow_eval_warn_ms=0.0)
     with caplog.at_level(logging.WARNING, logger="veto.engine"):
         e.evaluate(call(), state(), NOW)
-    recs = [r for r in caplog.records if r.name == "veto.engine" and r.levelno == logging.WARNING]
+    recs = [
+        r
+        for r in caplog.records
+        if r.name == "veto.engine" and r.levelno == logging.WARNING and hasattr(r, "policy_id")
+    ]
     assert len(recs) == 1
     assert recs[0].policy_id == "p"  # type: ignore[attr-defined]
     assert recs[0].duration_ms >= 0  # type: ignore[attr-defined]
@@ -209,3 +213,19 @@ def test_does_not_mutate_inputs() -> None:
     c = call(a={"b": 1})
     engine(pol("p", "true")).evaluate(c, state(), NOW)
     assert c.args == {"a": {"b": 1}}
+
+
+def test_slow_input_build_logs_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Converting history for CEL happens outside the per-policy timer, so it is timed too.
+
+    Review measured 2.4 s per check from a run with large args while the per-policy
+    warnings reported only 145 ms.
+    """
+    e = engine(pol("p", "true"), slow_eval_warn_ms=0.0)
+    with caplog.at_level(logging.WARNING, logger="veto.engine"):
+        e.evaluate(call(), state(), NOW)
+    recs = [r for r in caplog.records if r.getMessage().startswith("building policy input")]
+    assert len(recs) == 1
+    assert recs[0].duration_ms >= 0  # type: ignore[attr-defined]
+    assert recs[0].history_len == 0  # type: ignore[attr-defined]
+    assert recs[0].run_id == call().run_id  # type: ignore[attr-defined]

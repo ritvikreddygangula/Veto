@@ -11,14 +11,18 @@ import sys
 import uvicorn
 
 from veto.api.app import create_app
+from veto.config import parse_duration_ms
 from veto.engine import Engine
 from veto.logging import configure_logging
 from veto.policy import PolicyError, load_policies
+from veto.state.memory import MemoryStore
 
 log = logging.getLogger("veto")
 
 DEFAULT_ADDR = "127.0.0.1:8080"
 DEFAULT_POLICIES = "./policies"
+DEFAULT_STORE = "memory"
+DEFAULT_SLOW_EVAL_WARN = "50ms"
 
 
 def parse_addr(addr: str) -> tuple[str, int]:
@@ -45,6 +49,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--addr", default=os.environ.get("VETO_ADDR") or DEFAULT_ADDR)
+    serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
+    serve.add_argument("--store", default=os.environ.get("VETO_STORE") or DEFAULT_STORE)
+    serve.add_argument(
+        "--slow-eval-warn",
+        default=os.environ.get("VETO_SLOW_EVAL_WARN") or DEFAULT_SLOW_EVAL_WARN,
+    )
 
     validate = sub.add_parser("validate", help="validate policy files")
     validate.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
@@ -52,19 +62,36 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _serve(addr: str) -> int:
+def _serve(addr: str, policies: str, store_kind: str, slow_eval_warn: str) -> int:
     try:
         host, port = parse_addr(addr)
+        slow_ms = parse_duration_ms(slow_eval_warn)
     except ValueError as exc:
         print(f"veto: {exc}", file=sys.stderr)
         return 2
+    if store_kind != "memory":
+        print(f'veto serve: store "{store_kind}" is not available yet', file=sys.stderr)
+        return 2
     configure_logging()
+    try:
+        engine = Engine.from_policy_set(load_policies(policies), slow_eval_warn_ms=slow_ms)
+    except PolicyError as exc:
+        print(f"veto serve: {exc}", file=sys.stderr)
+        return 2
     if not is_loopback(host):
         log.warning(
             "binding %s: the Veto API is unauthenticated and reachable from other machines",
             host,
         )
-    server = uvicorn.Server(uvicorn.Config(create_app(), host=host, port=port, log_config=None))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(engine, MemoryStore()),
+            host=host,
+            port=port,
+            log_config=None,
+            access_log=False,
+        )
+    )
     try:
         server.run()
     except SystemExit as exc:
@@ -88,7 +115,7 @@ def _validate(policies: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
-        return _serve(args.addr)
+        return _serve(args.addr, args.policies, args.store, args.slow_eval_warn)
     if args.command == "validate":
         return _validate(args.policies)
     print(f"veto {args.command}: not implemented yet", file=sys.stderr)

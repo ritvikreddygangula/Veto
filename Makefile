@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run validate replay sdk-test
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test
 
 install:
 	uv sync
@@ -22,6 +22,9 @@ bench:
 
 run:
 	uv run veto serve
+
+walkthrough:
+	scripts/walkthrough.sh
 
 validate:
 	uv run veto validate --policies ./policies

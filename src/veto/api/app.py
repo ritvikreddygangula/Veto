@@ -2,15 +2,88 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
+from time import perf_counter_ns
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+from veto.api.body import parse_body
+from veto.api.errors import install_error_handlers, store_errors
+from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
+from veto.api.models import (
+    CheckRequest,
+    ResultRequest,
+    check_json,
+    policies_json,
+    run_json,
+)
+from veto.engine import Call, Engine, RunState
+from veto.state.base import CheckInput, Decided, Store, utc_now
 
 
-def create_app() -> FastAPI:
+def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = utc_now) -> FastAPI:
     """Build the Veto app. Interactive docs are off: the API is unauthenticated."""
-    app = FastAPI(title="Veto", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await store.close()
+
+    app = FastAPI(title="Veto", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    install_error_handlers(app)
+    app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(AccessLogMiddleware)  # outermost, so it sees 413s
 
     @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+    async def healthz() -> JSONResponse:
+        try:
+            await store.ping()
+        except Exception:
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return JSONResponse({"status": "ok"})
+
+    @app.post("/v1/check")
+    async def check(request: Request) -> JSONResponse:
+        body = await parse_body(request, CheckRequest)
+        now = clock()
+        t0 = perf_counter_ns()
+        call = Call(body.run_id, body.agent_id, body.tool, body.args)
+
+        def decide(state: RunState) -> Decided:
+            decision = engine.evaluate(call, state, now)
+            return Decided(decision, (perf_counter_ns() - t0) // 1000)
+
+        inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
+        with store_errors():
+            record, _ = await store.check(inp, decide)
+        request.state.log_fields = {
+            "run_id": record.run_id,
+            "tool": record.tool,
+            "decision": record.decision,
+            "policy_ids": [v.policy_id for v in record.violations],
+        }
+        return JSONResponse(check_json(record))
+
+    @app.post("/v1/calls/{call_id}/result")
+    async def report_result(call_id: str, request: Request) -> Response:
+        body = await parse_body(request, ResultRequest)
+        with store_errors():
+            await store.report_result(call_id, body.status, body.result)
+        return Response(status_code=204)
+
+    @app.get("/v1/runs/{run_id}")
+    async def get_run(run_id: str) -> JSONResponse:
+        with store_errors():
+            view = await store.get_run(run_id)
+        return JSONResponse(run_json(view))
+
+    @app.get("/v1/policies")
+    async def get_policies() -> JSONResponse:
+        return JSONResponse(policies_json(engine.policy_version, engine.policies))
 
     return app

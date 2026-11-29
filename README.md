@@ -2,13 +2,38 @@
 
 Veto stops AI agents from making bad tool calls. It runs as a small service between an agent and its tools. Before each tool call, the agent asks Veto, which checks the call against policies written in CEL and answers `allow`, `block`, or `require_approval`. Policies can depend on what happened earlier in the same run. For example, a refund is blocked unless the same order was looked up successfully first. Every decision is logged.
 
-Status: pre-alpha. The project scaffold is in place; the policy engine is next. See `PROGRESS.md`.
+Status: pre-alpha. The policy engine and the HTTP API with an in-memory store work. Trace replay is next. See `PROGRESS.md`.
+
+## Quickstart
 
 ```bash
-make install   # create the environment with uv
-make test      # run the test suite
-make run       # start veto serve on 127.0.0.1:8080
-curl -s localhost:8080/healthz
+make install                 # create the environment with uv
+make validate                # ok: 5 policies, sha256:...
+make run                     # veto serve on 127.0.0.1:8080, policies from ./policies
 ```
+
+In another terminal:
+
+```bash
+curl -s localhost:8080/v1/check -H 'Content-Type: application/json' -d '{
+  "run_id": "demo", "tool": "issue_refund",
+  "args": {"order_id": "A-1001", "amount": 42.5}
+}'
+# "decision":"block": no successful lookup_order for A-1001 in this run
+
+make walkthrough             # lookup, report the result, refund allowed, fresh refund blocked
+```
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/check` | Ask before a tool call runs. Returns the decision and every violated policy. |
+| `POST /v1/calls/{call_id}/result` | Report what an allowed call returned, so later policies can use it. |
+| `GET /v1/runs/{run_id}` | Every call in a run, with decisions and results. |
+| `GET /v1/policies` | The loaded policies and their version hash. |
+| `GET /healthz` | Liveness. |
+
+The API has no authentication and binds to `127.0.0.1` by default. Request args are stored as sent, with no redaction yet.
 
 Design: `docs/Veto.md`. Decisions: `docs/DECISIONS.md`.

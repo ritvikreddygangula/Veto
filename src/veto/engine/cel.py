@@ -86,16 +86,32 @@ def _widen_int(value: int) -> float | str:
         return str(value)
 
 
+def _is_unicode_safe(text: str) -> bool:
+    """False for strings with lone UTF-16 surrogates, which crash the C++ engine (D-016)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _escape(text: str) -> str:
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
     """Convert nested datetimes to protobuf Timestamps.
 
     The library rejects a raw datetime inside a map or list but accepts a Timestamp
     message there, and treats it as a native CEL timestamp (D-013).
 
-    With widen_ints, ints outside int64 and uint64 become floats (D-015). This is used
-    for history, attempts and run, so one odd value stored earlier in a run cannot
-    fail every later call. The current call keeps its ints and fails closed instead.
+    With widen_ints, ints outside int64 and uint64 become floats (D-015), and strings
+    with lone surrogates are escaped (D-016). This is used for history, attempts and
+    run, so one odd value stored earlier in a run cannot fail every later call. The
+    current call is checked by _check_call and fails closed instead.
     """
+    if widen_ints and isinstance(value, str) and not _is_unicode_safe(value):
+        return _escape(value)
     if (
         widen_ints
         and isinstance(value, int)
@@ -110,23 +126,32 @@ def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
         ts.FromDatetime(value.astimezone(UTC))
         return ts
     if isinstance(value, Mapping):
-        return {k: _to_cel(v, widen_ints=widen_ints) for k, v in value.items()}
+        return {
+            _to_cel(k, widen_ints=widen_ints): _to_cel(v, widen_ints=widen_ints)
+            for k, v in value.items()
+        }
     if isinstance(value, list | tuple):
         return [_to_cel(v, widen_ints=widen_ints) for v in value]
     return value
 
 
-def _reject_non_finite(value: Any) -> None:
-    """NaN and infinity compare false with every number, so `amount > 500.0` would let
-    a NaN amount through. They are refused in the call being checked (D-014)."""
+def _check_call(value: Any) -> None:
+    """Refuse values in the call being checked that would mislead or crash the engine.
+
+    NaN and infinity compare false with every number, so `amount > 500.0` would let a
+    NaN amount through (D-014). Lone surrogates crash the C++ engine (D-016).
+    """
     if isinstance(value, float) and not math.isfinite(value):
         raise CelEvalError("non-finite number (NaN or infinity) in call args")
+    if isinstance(value, str) and not _is_unicode_safe(value):
+        raise CelEvalError("invalid unicode (lone surrogate) in call")
     if isinstance(value, Mapping):
-        for v in value.values():
-            _reject_non_finite(v)
+        for k, v in value.items():
+            _check_call(k)
+            _check_call(v)
     elif isinstance(value, list | tuple):
         for v in value:
-            _reject_non_finite(v)
+            _check_call(v)
 
 
 def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
@@ -134,7 +159,7 @@ def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
     if isinstance(now, datetime) and now.tzinfo is None:
         raise CelEvalError("datetime must be timezone-aware")
     try:
-        _reject_non_finite(data.get("call"))
+        _check_call(data.get("call"))
         converted = {
             k: v if k == "now" else _to_cel(v, widen_ints=k != "call") for k, v in data.items()
         }

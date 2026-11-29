@@ -1,20 +1,32 @@
 import httpx
+from fake_store import FakeStore
 
 from veto.api.app import create_app
+from veto.engine import Engine
 
 
-def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://t")
-
-
-async def test_healthz_ok() -> None:
-    async with _client() as client:
-        resp = await client.get("/healthz")
+async def test_healthz_ok(client: httpx.AsyncClient) -> None:
+    resp = await client.get("/healthz")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
 
 
-async def test_docs_routes_disabled() -> None:
-    async with _client() as client:
-        for path in ("/docs", "/redoc", "/openapi.json"):
-            assert (await client.get(path)).status_code == 404, path
+async def test_healthz_503_when_store_ping_fails(
+    client: httpx.AsyncClient, store: FakeStore
+) -> None:
+    store.ping_error = RuntimeError("db down")
+    resp = await client.get("/healthz")
+    assert resp.status_code == 503
+    assert resp.json() == {"status": "unavailable"}
+
+
+async def test_docs_routes_disabled(client: httpx.AsyncClient) -> None:
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert (await client.get(path)).status_code == 404, path
+
+
+async def test_store_is_closed_on_shutdown(engine: Engine, store: FakeStore) -> None:
+    app = create_app(engine, store)
+    async with app.router.lifespan_context(app):
+        assert not store.closed
+    assert store.closed
