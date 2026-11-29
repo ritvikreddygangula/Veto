@@ -9,7 +9,8 @@ from typing import Any
 
 # Attributes every LogRecord has. Anything else on a record came from `extra=`.
 _STANDARD_ATTRS = frozenset(
-    vars(logging.LogRecord("", 0, "", 0, "", None, None)).keys() | {"message", "asctime"}
+    vars(logging.LogRecord("", 0, "", 0, "", None, None)).keys()
+    | {"message", "asctime", "color_message"}  # color_message: uvicorn's ANSI duplicate of msg
 )
 
 
