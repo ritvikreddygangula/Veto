@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import logging
+import sys
 
 from veto.logging import JsonFormatter
 
@@ -33,9 +34,9 @@ def test_json_formatter_includes_exception() -> None:
     try:
         raise ValueError("boom")
     except ValueError:
-        import sys
-
-        rec = logging.LogRecord("veto.test", logging.ERROR, __file__, 1, "failed", None, sys.exc_info())
+        rec = logging.LogRecord(
+            "veto.test", logging.ERROR, __file__, 1, "failed", None, sys.exc_info()
+        )
     data = json.loads(JsonFormatter().format(rec))
     assert "ValueError: boom" in data["exc"]
 
