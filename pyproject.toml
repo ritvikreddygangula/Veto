@@ -10,6 +10,7 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "cel-expr-python==0.1.4",
+    "pyyaml",
 ]
 
 [project.scripts]
@@ -22,6 +23,9 @@ dev = [
     "httpx",
     "ruff",
     "mypy",
+    "types-PyYAML",
+    "hypothesis",
+    "pytest-benchmark",
 ]
 
 [build-system]
@@ -33,6 +37,7 @@ packages = ["src/veto"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--benchmark-skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = ["integration: starts real subprocesses or servers"]
