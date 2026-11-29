@@ -26,10 +26,22 @@ class JsonFormatter(logging.Formatter):
         }
         for key, value in vars(record).items():
             if key not in _STANDARD_ATTRS and not key.startswith("_"):
-                data[key] = value
+                data[key] = _json_safe(value)
         if record.exc_info:
             data["exc"] = self.formatException(record.exc_info)
-        return json.dumps(data, default=str)
+        return json.dumps(data, default=str, allow_nan=False)
+
+
+def _json_safe(value: Any) -> Any:
+    """Return value if it serializes as strict JSON, else its str().
+
+    Covers what default=str cannot: non-str dict keys, cycles, NaN and infinity.
+    """
+    try:
+        json.dumps(value, default=str, allow_nan=False)
+    except (TypeError, ValueError):
+        return str(value)
+    return value
 
 
 def configure_logging(level: str = "INFO") -> None:

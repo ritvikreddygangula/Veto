@@ -44,3 +44,14 @@ def test_json_formatter_includes_exception() -> None:
 def test_json_formatter_drops_uvicorn_color_message() -> None:
     data = json.loads(JsonFormatter().format(_record(color_message="\x1b[1mhi\x1b[0m")))
     assert "color_message" not in data
+
+
+def test_json_formatter_survives_tuple_keys_cycles_and_nan() -> None:
+    cyclic: dict[str, object] = {}
+    cyclic["self"] = cyclic
+    for value in ({("a", "b"): 1}, cyclic, float("nan")):
+        line = JsonFormatter().format(_record(payload=value))
+        data = json.loads(line)  # must still be one valid JSON object
+        assert data["msg"] == "hello world"
+        assert isinstance(data["payload"], str)
+        assert "NaN" not in line
