@@ -1,0 +1,150 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from veto.engine import Decision, RunState, Violation
+from veto.state import CheckInput, Decide, Decided, NotFoundError
+from veto.state.memory import MemoryStore
+
+T0 = datetime(2026, 11, 29, tzinfo=UTC)
+VERSION = "sha256:000000000000"
+
+
+def _decided(decision: str = "allow") -> Decided:
+    violations = [Violation("p1", "block", "nope", False)] if decision != "allow" else []
+    return Decided(Decision(decision, violations, VERSION), latency_us=7)
+
+
+def _allow(_: RunState) -> Decided:
+    return _decided("allow")
+
+
+def _inp(
+    run_id: str = "r1",
+    tool: str = "lookup",
+    args: dict[str, Any] | None = None,
+    key: str | None = None,
+    agent_id: str = "agent",
+) -> CheckInput:
+    return CheckInput(run_id, agent_id, tool, args if args is not None else {}, key)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        value = self.now
+        self.now += timedelta(seconds=1)
+        return value
+
+
+async def test_first_check_creates_run() -> None:
+    store = MemoryStore()
+    rec, replayed = await store.check(_inp(args={"a": 1}), _allow)
+    assert replayed is False
+    assert rec.call_id.startswith("call_")
+    assert len(rec.call_id) == len("call_") + 26
+    assert (rec.run_id, rec.seq, rec.tool, rec.args) == ("r1", 1, "lookup", {"a": 1})
+    assert rec.decision == "allow"
+    assert rec.status == "allowed"
+    assert rec.result == {}
+    assert rec.policy_version == VERSION
+    assert rec.latency_us == 7
+    assert rec.reported_at is None
+    view = await store.get_run("r1")
+    assert view.agent_id == "agent"
+    assert [c.call_id for c in view.calls] == [rec.call_id]
+
+
+async def test_seq_increments_per_run_and_runs_are_independent() -> None:
+    store = MemoryStore()
+    a1, _ = await store.check(_inp(run_id="a"), _allow)
+    a2, _ = await store.check(_inp(run_id="a"), _allow)
+    b1, _ = await store.check(_inp(run_id="b"), _allow)
+    assert (a1.seq, a2.seq, b1.seq) == (1, 2, 1)
+
+
+def _capture(seen: list[RunState], decision: str) -> Decide:
+    def decide(state: RunState) -> Decided:
+        seen.append(state)
+        return _decided(decision)
+
+    return decide
+
+
+async def test_decide_sees_history_and_attempts() -> None:
+    store = MemoryStore()
+    seen: list[RunState] = []
+    await store.check(_inp(tool="t1"), _capture(seen, "allow"))
+    await store.check(_inp(tool="t2"), _capture(seen, "block"))
+    await store.check(_inp(tool="t3"), _capture(seen, "allow"))
+
+    assert seen[0].history == [] and seen[0].attempts == []
+    assert [h.tool for h in seen[1].history] == ["t1"]
+    assert [a.tool for a in seen[1].attempts] == ["t1"]
+    assert [h.tool for h in seen[2].history] == ["t1"]
+    assert [(a.tool, a.decision) for a in seen[2].attempts] == [
+        ("t1", "allow"),
+        ("t2", "block"),
+    ]
+    assert seen[2].run_id == "r1"
+
+
+async def test_fifty_concurrent_checks_get_contiguous_seq() -> None:
+    store = MemoryStore()
+    results = await asyncio.gather(*(store.check(_inp(args={"i": i}), _allow) for i in range(50)))
+    assert sorted(rec.seq for rec, _ in results) == list(range(1, 51))
+    assert len({rec.call_id for rec, _ in results}) == 50
+    view = await store.get_run("r1")
+    assert [c.seq for c in view.calls] == list(range(1, 51))
+
+
+async def test_get_run_unknown_is_not_found() -> None:
+    with pytest.raises(NotFoundError):
+        await MemoryStore().get_run("missing")
+
+
+async def test_get_run_returns_copies() -> None:
+    store = MemoryStore()
+    args: dict[str, Any] = {"nested": {"k": 1}}
+    rec, _ = await store.check(_inp(args=args), lambda _s: _decided("block"))
+    args["nested"]["k"] = 99
+
+    view = await store.get_run("r1")
+    view.calls[0].args["nested"]["k"] = 2
+    view.calls[0].violations.append(Violation("x", "block", "x", False))
+    view.calls[0].result["leak"] = True
+    view.calls.clear()
+
+    again = await store.get_run("r1")
+    assert len(again.calls) == 1
+    assert again.calls[0].args == {"nested": {"k": 1}}
+    assert len(again.calls[0].violations) == 1
+    assert again.calls[0].result == {}
+    assert again.calls[0].call_id == rec.call_id
+
+
+async def test_agent_id_keeps_first_value() -> None:
+    store = MemoryStore()
+    await store.check(_inp(agent_id="first"), _allow)
+    await store.check(_inp(agent_id="second"), _allow)
+    assert (await store.get_run("r1")).agent_id == "first"
+
+
+async def test_clock_is_used_for_timestamps() -> None:
+    store = MemoryStore(clock=FakeClock())
+    first, _ = await store.check(_inp(), _allow)
+    second, _ = await store.check(_inp(), _allow)
+    view = await store.get_run("r1")
+    assert view.started_at == T0
+    assert first.created_at == T0 + timedelta(seconds=1)
+    assert second.created_at == T0 + timedelta(seconds=2)
+
+
+async def test_ping_and_close_are_noops() -> None:
+    store = MemoryStore()
+    await store.ping()
+    await store.close()

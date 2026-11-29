@@ -1,0 +1,97 @@
+"""In-memory store: a dict of runs, one asyncio lock per run (spec section 5)."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+
+from ulid import ULID
+
+from veto.state.base import (
+    CallRecord,
+    CheckInput,
+    Decide,
+    NotFoundError,
+    RunView,
+    run_state_from,
+    status_for,
+    utc_now,
+)
+
+
+@dataclass(slots=True)
+class _Run:
+    agent_id: str
+    started_at: datetime
+    records: list[CallRecord] = field(default_factory=list)
+    keys: dict[str, str] = field(default_factory=dict)
+
+
+def _copy(rec: CallRecord) -> CallRecord:
+    return replace(
+        rec,
+        args=copy.deepcopy(rec.args),
+        violations=list(rec.violations),
+        result=copy.deepcopy(rec.result),
+    )
+
+
+class MemoryStore:
+    def __init__(self, clock: Callable[[], datetime] = utc_now) -> None:
+        self._clock = clock
+        self._runs: dict[str, _Run] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._call_run: dict[str, str] = {}
+
+    def _lock(self, run_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(run_id, asyncio.Lock())
+
+    def _view(self, run_id: str, run: _Run) -> RunView:
+        return RunView(
+            run_id=run_id,
+            agent_id=run.agent_id,
+            started_at=run.started_at,
+            calls=[_copy(r) for r in run.records],
+        )
+
+    async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        async with self._lock(inp.run_id):
+            run = self._runs.get(inp.run_id)
+            if run is None:
+                run = _Run(agent_id=inp.agent_id, started_at=self._clock())
+                self._runs[inp.run_id] = run
+            decided = decide(run_state_from(self._view(inp.run_id, run)))
+            record = CallRecord(
+                call_id="call_" + str(ULID()),
+                run_id=inp.run_id,
+                seq=len(run.records) + 1,
+                tool=inp.tool,
+                args=copy.deepcopy(inp.args),
+                decision=decided.decision.decision,
+                violations=list(decided.decision.violations),
+                policy_version=decided.decision.policy_version,
+                status=status_for(decided.decision.decision),
+                result={},
+                idempotency_key=inp.idempotency_key,
+                latency_us=decided.latency_us,
+                created_at=self._clock(),
+                reported_at=None,
+            )
+            run.records.append(record)
+            self._call_run[record.call_id] = inp.run_id
+            return _copy(record), False
+
+    async def get_run(self, run_id: str) -> RunView:
+        run = self._runs.get(run_id)
+        if run is None:
+            raise NotFoundError(f"run {run_id} not found")
+        return self._view(run_id, run)
+
+    async def ping(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None

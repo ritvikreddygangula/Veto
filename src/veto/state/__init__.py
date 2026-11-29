@@ -14,6 +14,7 @@ from veto.state.base import (
     status_for,
     utc_now,
 )
+from veto.state.memory import MemoryStore
 
 __all__ = [
     "CallRecord",
@@ -21,6 +22,7 @@ __all__ = [
     "ConflictError",
     "Decide",
     "Decided",
+    "MemoryStore",
     "NotFoundError",
     "RunView",
     "Store",
