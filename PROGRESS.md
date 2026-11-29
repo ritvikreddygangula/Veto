@@ -31,7 +31,7 @@ Key files:
 ## Current state
 
 - **Phase:** Part 1 (policy engine) done on `feat/policy-engine`, waiting for you to push and merge.
-- **Current branch:** `feat/policy-engine` (24 commits ahead of `main`).
+- **Current branch:** `feat/policy-engine` (24 commits ahead of `main`, including this fix).
 - **Next step:** after you merge, cut `feat/check-api` from the updated `main` and start Part 2 per the roadmap. Carry the notes under "For check-api" in the log.
 - **Blocked on:** you pushing and merging `feat/policy-engine`.
 
