@@ -151,3 +151,15 @@ Chosen: copy the limits into `veto_guard/_json.py`. Args that break them raise `
 Reason: an unreported result leaves the call `allowed`, and policies that need a prior success would then block legitimate calls. Cost: two copies of the limits, which a real-server integration test keeps honest.
 Revisit when: the limits change. Update both places.
 
+## D-022: The Postgres store locks the run row, plus one in-process lock per run   (2026-11-30, Postgres store)
+Context: spec section 11 asks for `SELECT ... FOR UPDATE` on the run inside one transaction. Review showed that checks queued behind a run held by another process each sat on a pooled connection, so checks on unrelated runs timed out.
+Chosen: the row lock serializes processes. An `asyncio.Lock` per run, taken before a connection, means each process has at most one waiter per run. Timestamps come from the store clock, not SQL `now()`, so both stores record the same times.
+Reason: correctness across processes comes from the database, and fairness across runs from the process. Removing the row lock fails both 50-way concurrency tests. Cost: a slow check on one run still delays later checks on that run (D-019).
+Revisit when: running several server processes in production (backlog item 5).
+
+## D-023: jsonb changes how some numbers come back   (2026-11-30, Postgres store)
+Context: jsonb stores numbers as exact decimals. `-0.0` comes back as `0.0`, and floats of 1e16 or more come back as ints. Key order is not kept.
+Chosen: keep jsonb, as the spec asks. Idempotent retries compare in SQL (`args = %s::jsonb`), so they agree with the memory store's `json_equal`. Decisions on every labeled trace match across stores (`tests/replay/test_store_parity.py`).
+Reason: values are equal as JSON. Cost: in past calls CEL may see an int where the memory store gives a double, so a custom policy doing mixed arithmetic on huge floats could decide differently. `GET /v1/runs` shows `1234567890123456800` for `1.2345678901234568e18`.
+Revisit when: a policy needs exact float identity. Then store args as `json` or as text next to the jsonb.
+
