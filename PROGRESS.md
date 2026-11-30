@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 4 (Python SDK) done on `feat/python-sdk`, waiting for you to push and merge.
-- **Current branch:** `feat/python-sdk` (17 commits ahead of `main`, including this correction).
-- **Next step:** after you merge, cut `feat/postgres-store` from the updated `main` and start Part 5 per the roadmap. Docker Desktop must be running first.
-- **Blocked on:** you pushing and merging `feat/python-sdk`, and starting Docker Desktop.
+- **Phase:** Part 5 (Postgres store) done on `feat/postgres-store`, waiting for you to push and merge.
+- **Current branch:** `feat/postgres-store`.
+- **Next step:** after you merge, cut `feat/eval-loop` from the updated `main` and start Part 6 per the roadmap.
+- **Blocked on:** you pushing and merging `feat/postgres-store`.
 
 ## Branch status
 
@@ -43,8 +43,8 @@ Key files:
 | 1 | `feat/policy-engine` | done | yes | yes (PR #2) |
 | 2 | `feat/check-api` | done | yes | yes (PR #3) |
 | 3 | `feat/trace-replay` | done | yes | yes (PR #4) |
-| 4 | `feat/python-sdk` | done | no | no |
-| 5 | `feat/postgres-store` | not started | no | no |
+| 4 | `feat/python-sdk` | done | yes | yes (PR #5) |
+| 5 | `feat/postgres-store` | done | no | no |
 | 6 | `feat/eval-loop` | not started | no | no |
 | 7 | `perf/benchmarks-packaging` | not started | no | no |
 | 8 | `test/mcp-e2e` | not started | no | no |
@@ -243,3 +243,33 @@ Only real measurements, with the command, date and hardware.
   - the report adds up to `timeout` latency to each tool return
   - httpx has no lower bound
 - Verified: `make lint typecheck test sdk-test` gives ruff and mypy (strict on `veto_guard`) clean, 523 passed and 2 skipped. `uv build sdk/python` produces the wheel and sdist.
+
+### 2026-11-30: Postgres store (`feat/postgres-store`)
+
+- Built:
+  - **Local database:** `docker-compose.yml` runs Postgres 17 on 127.0.0.1:5432, with a `veto` database and a separate `veto_test` database. Targets: `make db-up`, `make db-down`, `make test-pg`.
+  - **Migrations:** `veto/state/migrations/001_init.sql` (the spec's schema) and `migrate.py`, which applies each file once under an advisory lock and records it in `schema_migrations`.
+  - **`PostgresStore`:** one transaction per check, with a row lock on the run (`FOR UPDATE`) plus an in-process lock per run (D-022), and timestamps from the clock. The pool checks each connection before handing it out, so the store reconnects after a database restart.
+  - **`Store.open()`:** called by the app lifespan.
+  - **CLI:** `--store postgres` with `--database-url`. Startup connects once and migrates first. An unreachable database exits 1, a malformed URL exits 2, and the password is never printed.
+  - **Replay:** `replay()` takes a store factory.
+  - **CI:** a Postgres service container and `VETO_TEST_DATABASE_URL`.
+- Ran in parallel: the store contract suite, as one agent in a worktree, while I built Compose and the migrations. Everything else was sequential.
+- Proven:
+  - The contract suite passes on both stores.
+  - Two pools on one run keep `seq` at 1..50. Removing `FOR UPDATE` fails both concurrency tests.
+  - Every labeled trace decides the same on both stores.
+  - A run survives a server restart.
+  - Dropped connections recover.
+  - With the database gone, checks return a clean 500 and health returns 503.
+- Review (opus, against the live database, with probes across 3 OS processes and a killed TCP proxy):
+  - **Fixed:** idempotent retries with floats like 1e23 got 409 on Postgres only.
+  - **Fixed:** checks queued on one locked run starved the pool for every other run.
+  - **Fixed:** a malformed `--database-url` printed the password.
+- Deferred minors:
+  - the outage test fakes the outage with `close()`, not a real network drop (the reviewer's proxy probe showed recovery works)
+  - if `open()` fails after preflight, uvicorn logs a traceback
+  - `seq` and `latency_us` are int4
+  - jsonb number changes are in D-023
+- Verified: `make lint typecheck` is clean. `make test-pg` gives 578 passed and 2 skipped. Without a database, 537 passed and 43 skipped.
+

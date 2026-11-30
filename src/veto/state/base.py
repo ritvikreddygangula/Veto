@@ -72,6 +72,10 @@ Decide = Callable[[RunState], Decided]
 
 
 class Store(Protocol):
+    async def open(self) -> None:
+        """Get ready to serve (connect, migrate). Called once, inside the server's event loop."""
+        ...
+
     async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
         """Run decide with exclusive access to the run and append its record.
 

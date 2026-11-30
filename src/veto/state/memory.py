@@ -125,6 +125,9 @@ class MemoryStore:
             raise NotFoundError(f"run {run_id} not found")
         return self._view(run_id, run)
 
+    async def open(self) -> None:
+        return None
+
     async def ping(self) -> None:
         return None
 

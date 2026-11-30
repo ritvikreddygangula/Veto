@@ -1,0 +1,261 @@
+"""Postgres store: the same contract as MemoryStore, with the run row as the lock (spec 11, 12)."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import weakref
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
+from ulid import ULID
+
+from veto.engine import Violation
+from veto.state.base import (
+    CallRecord,
+    CheckInput,
+    ConflictError,
+    Decide,
+    NotFoundError,
+    RunView,
+    run_state_from,
+    status_for,
+    utc_now,
+)
+from veto.state.migrate import migrate
+
+_CALL_COLUMNS = (
+    "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
+    " idempotency_key, latency_us, created_at, reported_at"
+)
+
+
+class PostgresStore:
+    """A Store on a psycopg connection pool.
+
+    Every check is one transaction that locks the run's row with SELECT ... FOR UPDATE,
+    so checks on one run are serialized across connections and across processes.
+    Timestamps come from the clock, never from now() in SQL, so both stores agree.
+    """
+
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        clock: Callable[[], datetime] = utc_now,
+        min_size: int = 1,
+        max_size: int = 10,
+        open_timeout: float = 10.0,
+        connect_timeout: int = 5,
+        application_name: str = "veto",
+    ) -> None:
+        self._clock = clock
+        self._open_timeout = open_timeout
+        self._pool = AsyncConnectionPool(
+            database_url,
+            min_size=min_size,
+            max_size=max_size,
+            open=False,
+            timeout=5.0,  # how long a request waits for a free connection
+            # A database restart kills idle connections; check each one before handing it
+            # out so the first request afterwards reconnects instead of failing.
+            check=AsyncConnectionPool.check_connection,
+            kwargs={"connect_timeout": connect_timeout, "application_name": application_name},
+        )
+        self._migrated = False
+        # One waiter per run per process. Without it, checks queued on a run that another
+        # process holds would each sit on a pooled connection, and checks on every other
+        # run would time out waiting for one. Entries vanish once no check holds them.
+        self._run_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
+
+    async def open(self) -> None:
+        """Open the pool and apply migrations. Raises psycopg.OperationalError if unreachable."""
+        await self._pool.open(wait=True, timeout=self._open_timeout)
+        if not self._migrated:
+            async with self._pool.connection() as conn:
+                await migrate(conn)
+            self._migrated = True
+
+    async def close(self) -> None:
+        await self._pool.close()
+
+    async def ping(self) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute("SELECT 1")
+
+    def _run_lock(self, run_id: str) -> asyncio.Lock:
+        lock = self._run_locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._run_locks[run_id] = lock
+        return lock
+
+    async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        async with self._run_lock(inp.run_id):
+            return await self._check(inp, decide)
+
+    async def _check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        async with self._pool.connection() as conn, conn.transaction():
+            run = await _lock_run(conn, inp.run_id)
+            if run is None:
+                # Racing first checks both insert; ON CONFLICT makes the loser wait for the
+                # winner's commit and then do nothing. Either way the row is locked next.
+                await conn.execute(
+                    "INSERT INTO runs (run_id, agent_id, started_at) VALUES (%s, %s, %s)"
+                    " ON CONFLICT (run_id) DO NOTHING",
+                    (inp.run_id, inp.agent_id, self._clock()),
+                )
+                run = await _lock_run(conn, inp.run_id)
+                assert run is not None
+            agent_id, started_at = run
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = %s ORDER BY seq",
+                (inp.run_id,),
+            )
+            calls = [_record(row) for row in await cur.fetchall()]
+
+            if inp.idempotency_key is not None:
+                for stored in calls:
+                    if stored.idempotency_key == inp.idempotency_key:
+                        # Compare as jsonb, the way the args were stored: a float such as
+                        # 1e23 loads back as an exact int, which Python would call unequal.
+                        cur = await conn.execute(
+                            "SELECT args = %s FROM calls WHERE call_id = %s",
+                            (Jsonb(inp.args), stored.call_id),
+                        )
+                        same = await cur.fetchone()
+                        if stored.tool == inp.tool and same is not None and same[0]:
+                            return stored, True
+                        raise ConflictError("idempotency_key reused with different tool or args")
+
+            view = RunView(inp.run_id, agent_id, _utc(started_at), calls)
+            decided = decide(run_state_from(view))
+            decision = decided.decision
+            record = CallRecord(
+                call_id="call_" + str(ULID()),
+                run_id=inp.run_id,
+                seq=(calls[-1].seq if calls else 0) + 1,
+                tool=inp.tool,
+                args=copy.deepcopy(inp.args),
+                decision=decision.decision,
+                violations=list(decision.violations),
+                policy_version=decision.policy_version,
+                status=status_for(decision.decision),
+                result={},
+                idempotency_key=inp.idempotency_key,
+                latency_us=decided.latency_us,
+                created_at=self._clock(),
+                reported_at=None,
+            )
+            await conn.execute(
+                f"INSERT INTO calls ({_CALL_COLUMNS})"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    record.call_id,
+                    record.run_id,
+                    record.seq,
+                    record.tool,
+                    Jsonb(record.args),
+                    record.decision,
+                    Jsonb([_violation_json(v) for v in record.violations]),
+                    record.policy_version,
+                    record.status,
+                    Jsonb(record.result),
+                    record.idempotency_key,
+                    record.latency_us,
+                    record.created_at,
+                    None,
+                ),
+            )
+            return record, False
+
+    async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None:
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT decision, status FROM calls WHERE call_id = %s FOR UPDATE", (call_id,)
+            )
+            row = await cur.fetchone()
+            if row is None:
+                raise NotFoundError(f"call {call_id} not found")
+            decision, current = row
+            if decision != "allow":
+                raise ConflictError("call was not allowed")
+            if current != "allowed":
+                raise ConflictError("result already reported")
+            await conn.execute(
+                "UPDATE calls SET status = %s, result = %s, reported_at = %s WHERE call_id = %s",
+                (status, Jsonb(result), self._clock(), call_id),
+            )
+
+    async def get_run(self, run_id: str) -> RunView:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT agent_id, started_at FROM runs WHERE run_id = %s", (run_id,)
+            )
+            run = await cur.fetchone()
+            if run is None:
+                raise NotFoundError(f"run {run_id} not found")
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE run_id = %s ORDER BY seq", (run_id,)
+            )
+            calls = [_record(row) for row in await cur.fetchall()]
+        agent_id, started_at = run
+        return RunView(run_id, agent_id, _utc(started_at), calls)
+
+
+async def _lock_run(conn: psycopg.AsyncConnection[Any], run_id: str) -> tuple[str, datetime] | None:
+    cur = await conn.execute(
+        "SELECT agent_id, started_at FROM runs WHERE run_id = %s FOR UPDATE", (run_id,)
+    )
+    row = await cur.fetchone()
+    return None if row is None else (row[0], row[1])
+
+
+def _utc(value: datetime) -> datetime:
+    # timestamptz comes back in the session's time zone; the API and the engine use UTC.
+    return value.astimezone(UTC)
+
+
+def _violation_json(v: Violation) -> dict[str, Any]:
+    return {"policy_id": v.policy_id, "effect": v.effect, "message": v.message, "error": v.error}
+
+
+def _record(row: Sequence[Any]) -> CallRecord:
+    (
+        call_id,
+        run_id,
+        seq,
+        tool,
+        args,
+        decision,
+        violations,
+        policy_version,
+        status,
+        result,
+        idempotency_key,
+        latency_us,
+        created_at,
+        reported_at,
+    ) = row
+    return CallRecord(
+        call_id=call_id,
+        run_id=run_id,
+        seq=seq,
+        tool=tool,
+        args=args,
+        decision=decision,
+        violations=[Violation(**v) for v in violations],
+        policy_version=policy_version,
+        status=status,
+        result=result,
+        idempotency_key=idempotency_key,
+        latency_us=latency_us,
+        created_at=_utc(created_at),
+        reported_at=None if reported_at is None else _utc(reported_at),
+    )

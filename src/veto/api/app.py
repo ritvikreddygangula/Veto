@@ -29,6 +29,7 @@ def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = 
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await store.open()
         try:
             yield
         finally:

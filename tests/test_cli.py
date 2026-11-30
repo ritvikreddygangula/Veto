@@ -66,8 +66,8 @@ def test_serve_bad_policies_exits_2(tmp_path: Path, capsys: pytest.CaptureFixtur
 
 
 def test_serve_unknown_store_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["serve", "--store", "postgres"]) == 2
-    assert 'store "postgres" is not available yet' in capsys.readouterr().err
+    assert main(["serve", "--store", "redis"]) == 2
+    assert 'store must be "memory" or "postgres", got "redis"' in capsys.readouterr().err
 
 
 def test_serve_bad_slow_eval_warn_exits_2(capsys: pytest.CaptureFixture[str]) -> None:

@@ -7,8 +7,24 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: veto
+          POSTGRES_PASSWORD: veto
+          POSTGRES_DB: veto_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U veto -d veto_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     env:
       HYPOTHESIS_PROFILE: ci
+      # The Postgres tests skip without this, so CI always runs them.
+      VETO_TEST_DATABASE_URL: postgresql://veto:veto@127.0.0.1:5432/veto_test
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

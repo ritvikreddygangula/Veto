@@ -1,21 +1,25 @@
-"""Replay traces through the engine and the memory store (spec section 14).
+"""Replay traces through the engine and a store (spec section 14).
 
-Each trace file gets its own MemoryStore, so the same run_id in two files gives two
-independent runs. The store builds engine state with the same code the server uses.
+Each trace file gets its own store (a MemoryStore unless a factory is given), so the same
+run_id in two files gives two independent runs. The store builds engine state with the
+same code the server uses.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from veto.engine import Call, Engine, RunState, Violation
 from veto.replay.traces import TraceLine
-from veto.state.base import CheckInput, Decided
+from veto.state.base import CheckInput, Decided, Store
 from veto.state.memory import MemoryStore
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
+
+StoreFactory = Callable[[Callable[[], datetime]], Awaitable[Store]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,9 +49,24 @@ class _Clock:
         return self.now
 
 
-async def _replay_file(engine: Engine, traces: list[TraceLine]) -> list[StepOutcome]:
+async def _memory_store(clock: Callable[[], datetime]) -> Store:
+    return MemoryStore(clock=clock)
+
+
+async def _replay_file(
+    engine: Engine, traces: list[TraceLine], store_factory: StoreFactory
+) -> list[StepOutcome]:
     clock = _Clock()
-    store = MemoryStore(clock=clock)
+    store = await store_factory(clock)
+    try:
+        return await _replay_into(engine, traces, store, clock)
+    finally:
+        await store.close()
+
+
+async def _replay_into(
+    engine: Engine, traces: list[TraceLine], store: Store, clock: _Clock
+) -> list[StepOutcome]:
     outcomes: list[StepOutcome] = []
     for trace in sorted(traces, key=lambda t: (t.run_id, t.step)):
         now = step_time(trace)
@@ -67,14 +86,19 @@ async def _replay_file(engine: Engine, traces: list[TraceLine]) -> list[StepOutc
     return outcomes
 
 
-async def replay(engine: Engine, traces: list[TraceLine]) -> list[StepOutcome]:
-    """Replay every trace. Outcomes come back ordered by (file, run_id, step)."""
+async def replay(
+    engine: Engine, traces: list[TraceLine], *, store_factory: StoreFactory = _memory_store
+) -> list[StepOutcome]:
+    """Replay every trace. Outcomes come back ordered by (file, run_id, step).
+
+    `store_factory(clock)` builds a fresh, empty store for each trace file; replay closes it.
+    """
     by_file: dict[str, list[TraceLine]] = {}
     for trace in traces:
         by_file.setdefault(trace.file, []).append(trace)
     outcomes: list[StepOutcome] = []
     for file in sorted(by_file):
-        outcomes.extend(await _replay_file(engine, by_file[file]))
+        outcomes.extend(await _replay_file(engine, by_file[file], store_factory))
     return outcomes
 
 

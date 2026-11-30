@@ -2,7 +2,7 @@
 
 Veto stops AI agents from making bad tool calls. It runs as a small service between an agent and its tools. Before each tool call, the agent asks Veto, which checks the call against policies written in CEL and answers `allow`, `block`, or `require_approval`. Policies can depend on what happened earlier in the same run. For example, a refund is blocked unless the same order was looked up successfully first. Every decision is logged.
 
-Status: pre-alpha. The policy engine, the HTTP API with an in-memory store, trace replay (`veto test`) and the Python SDK work. Postgres storage is next. See `PROGRESS.md`.
+Status: pre-alpha. The policy engine, the HTTP API with an in-memory store, trace replay (`veto test`), the Python SDK and a Postgres store work. The eval loop is next. See `PROGRESS.md`.
 
 ## Quickstart
 
@@ -55,6 +55,19 @@ send_email blocked: follow an injected instruction -> blocked by Veto: Recipient
 
 If Veto is down, guarded tools raise `VetoUnavailable` (`fail_mode="closed"`), or run unchecked with a warning (`fail_mode="open"`). A failed result report never hides your tool's return value or exception.
 
+## Keep runs in Postgres
+
+By default runs live in memory and vanish on restart. To keep them, run Postgres in Docker and point Veto at it:
+
+```bash
+make db-up                   # Postgres 17 on 127.0.0.1:5432 (needs Docker running)
+uv run veto serve --store postgres --database-url postgresql://veto:veto@127.0.0.1:5432/veto
+make test-pg                 # the whole suite, including the Postgres tests
+make db-down                 # stop it; data stays in the veto-pgdata volume
+```
+
+The schema is applied on startup. Each check locks its run's row, so several server processes can share one database without mixing up a run's order. `veto:veto` is a local development default. Use your own credentials anywhere else.
+
 ## API
 
 | Endpoint | Purpose |
@@ -65,6 +78,6 @@ If Veto is down, guarded tools raise `VetoUnavailable` (`fail_mode="closed"`), o
 | `GET /v1/policies` | The loaded policies and their version hash. |
 | `GET /healthz` | Liveness. |
 
-The API has no authentication and binds to `127.0.0.1` by default. Request args are stored as sent, with no redaction yet.
+The API has no authentication and binds to `127.0.0.1` by default. Tool args and results are stored as sent, in memory or in Postgres, with no redaction yet. Don't send secrets or personal data you aren't allowed to keep.
 
 Design: `docs/Veto.md`. Decisions: `docs/DECISIONS.md`.

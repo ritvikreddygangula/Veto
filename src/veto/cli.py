@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import ipaddress
 import logging
 import os
@@ -19,6 +20,7 @@ from veto.replay.metrics import Summary, summarize
 from veto.replay.report import render_json, render_text
 from veto.replay.runner import replay_sync
 from veto.replay.traces import TraceError, load_traces
+from veto.state.base import Store
 from veto.state.memory import MemoryStore
 
 log = logging.getLogger("veto")
@@ -27,6 +29,7 @@ DEFAULT_ADDR = "127.0.0.1:8080"
 DEFAULT_POLICIES = "./policies"
 DEFAULT_TRACES = "./testdata/traces"
 DEFAULT_STORE = "memory"
+STORES = ("memory", "postgres")
 DEFAULT_SLOW_EVAL_WARN = "50ms"
 
 
@@ -68,6 +71,11 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
     serve.add_argument("--store", default=os.environ.get("VETO_STORE") or DEFAULT_STORE)
     serve.add_argument(
+        "--database-url",
+        default=os.environ.get("VETO_DATABASE_URL") or None,
+        help="postgresql://user:password@host:port/db, required with --store postgres",
+    )
+    serve.add_argument(
         "--slow-eval-warn",
         default=os.environ.get("VETO_SLOW_EVAL_WARN") or DEFAULT_SLOW_EVAL_WARN,
     )
@@ -83,15 +91,46 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _serve(addr: str, policies: str, store_kind: str, slow_eval_warn: str) -> int:
+async def _preflight(database_url: str) -> None:
+    """Connect once and migrate, so a bad URL fails here with one clear line, not a traceback."""
+    import psycopg
+
+    from veto.state.migrate import migrate
+
+    async with await psycopg.AsyncConnection.connect(database_url, connect_timeout=5) as conn:
+        await migrate(conn)
+
+
+def _redact(message: str, database_url: str) -> str:
+    """Remove the URL's password from a message, in case a driver ever echoes it."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        password = conninfo_to_dict(database_url).get("password")
+    except Exception:
+        return message
+    return message.replace(str(password), "***") if password else message
+
+
+def _serve(
+    addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
+) -> int:
     try:
         host, port = parse_addr(addr)
         slow_ms = parse_duration_ms(slow_eval_warn)
     except ValueError as exc:
         print(f"veto: {exc}", file=sys.stderr)
         return 2
-    if store_kind != "memory":
-        print(f'veto serve: store "{store_kind}" is not available yet', file=sys.stderr)
+    if store_kind not in STORES:
+        print(
+            f'veto serve: store must be "memory" or "postgres", got "{store_kind}"', file=sys.stderr
+        )
+        return 2
+    if store_kind == "postgres" and not database_url:
+        print(
+            "veto serve: --store postgres needs --database-url (or VETO_DATABASE_URL)",
+            file=sys.stderr,
+        )
         return 2
     configure_logging()
     try:
@@ -99,6 +138,28 @@ def _serve(addr: str, policies: str, store_kind: str, slow_eval_warn: str) -> in
     except PolicyError as exc:
         print(f"veto serve: {exc}", file=sys.stderr)
         return 2
+    store: Store = MemoryStore()
+    if store_kind == "postgres":
+        assert database_url is not None
+        import psycopg
+
+        from veto.state.postgres import PostgresStore
+
+        try:
+            asyncio.run(_preflight(database_url))
+        except psycopg.ProgrammingError:
+            # An unparsable URL is echoed whole in psycopg's message, password included.
+            print(
+                "veto serve: --database-url is not a valid connection string;"
+                " expected postgresql://user:password@host:port/db",
+                file=sys.stderr,
+            )
+            return 2
+        except psycopg.Error as exc:
+            message = _redact(str(exc).strip(), database_url)
+            print(f"veto serve: cannot connect to database: {message}", file=sys.stderr)
+            return 1
+        store = PostgresStore(database_url)
     if not is_loopback(host):
         log.warning(
             "binding %s: the Veto API is unauthenticated and reachable from other machines",
@@ -106,7 +167,7 @@ def _serve(addr: str, policies: str, store_kind: str, slow_eval_warn: str) -> in
         )
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(engine, MemoryStore()),
+            create_app(engine, store),
             host=host,
             port=port,
             log_config=None,
@@ -170,7 +231,7 @@ def _test(
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
-        return _serve(args.addr, args.policies, args.store, args.slow_eval_warn)
+        return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
     if args.command == "validate":
         return _validate(args.policies)
     return _test(args.policies, args.traces, args.json, args.min_precision, args.min_recall)

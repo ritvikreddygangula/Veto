@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg
 
 install:
 	uv sync
@@ -37,3 +37,15 @@ sdk-test:
 
 sdk-build:
 	uv build sdk/python --out-dir dist/sdk
+
+DATABASE_URL ?= postgresql://veto:veto@127.0.0.1:5432/veto
+TEST_DATABASE_URL ?= postgresql://veto:veto@127.0.0.1:5432/veto_test
+
+db-up:
+	docker compose up -d --wait postgres
+
+db-down:
+	docker compose down
+
+test-pg:
+	VETO_TEST_DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest -q
