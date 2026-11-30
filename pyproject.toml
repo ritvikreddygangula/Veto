@@ -13,6 +13,8 @@ dependencies = [
     "pyyaml",
     "protobuf",
     "python-ulid",
+    "psycopg[binary]",
+    "psycopg-pool",
 ]
 
 [project.scripts]
