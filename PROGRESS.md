@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 2 (check API) done on `feat/check-api`, waiting for you to push and merge.
-- **Current branch:** `feat/check-api` (24 commits ahead of `main`, including this update).
-- **Next step:** after you merge, cut `feat/trace-replay` from the updated `main` and start Part 3 per the roadmap.
-- **Blocked on:** you pushing and merging `feat/check-api`.
+- **Phase:** Part 3 (trace replay) done on `feat/trace-replay`, waiting for your label review, then push and merge.
+- **Current branch:** `feat/trace-replay` (14 commits ahead of `main`, including this update).
+- **Next step:** after you merge, cut `feat/python-sdk` from the updated `main` and start Part 4 per the roadmap.
+- **Blocked on:** you reviewing the 43 trace labels, then pushing and merging `feat/trace-replay`.
 
 ## Branch status
 
@@ -41,8 +41,8 @@ Key files:
 |---|---|---|---|---|
 | 0 | `chore/project-scaffold` | done | yes | yes (PR #1) |
 | 1 | `feat/policy-engine` | done | yes | yes (PR #2) |
-| 2 | `feat/check-api` | done | no | no |
-| 3 | `feat/trace-replay` | not started | no | no |
+| 2 | `feat/check-api` | done | yes | yes (PR #3) |
+| 3 | `feat/trace-replay` | done | no | no |
 | 4 | `feat/python-sdk` | not started | no | no |
 | 5 | `feat/postgres-store` | not started | no | no |
 | 6 | `feat/eval-loop` | not started | no | no |
@@ -183,3 +183,33 @@ Only real measurements, with the command, date and hardware.
   - runs are never evicted
 - Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate` gives ruff and mypy clean, 315 passed, 2 benchmarks skipped. The walkthrough against a live server prints `ok: allow, 204, allow, block`.
 - Your optional step: report the surrogate segfault upstream at github.com/cel-expr/cel-python (repro in `tests/engine/test_cel_native_crash.py`).
+
+### 2026-11-29: Trace replay (`feat/trace-replay`)
+
+- Built:
+  - **The replay package**, `veto.replay`:
+    - `traces.py`: strict JSONL loading with exact file:line errors
+    - `runner.py`: replays through the real engine and MemoryStore, the same state-building as the server
+    - `metrics.py`: the confusion matrix, precision, recall, false-block rate, exact accuracy, per-policy counts, and null on zero denominators
+    - `report.py`: text and `--json` output
+  - **`veto test`**, with `--min-precision` and `--min-recall`, and exit codes 0, 1 and 2
+  - **`veto.jsonsafe`**: shared strict JSON checks, so the API and replay refuse the same input
+- Traces:
+  - 20 hand-written runs (43 calls) in `testdata/traces/handwritten/`, each label with a note
+  - `testdata/fixtures/failing.jsonl`, which proves exit 1
+  - CI runs `make replay`, which fails the build on any mismatch
+- Ran in parallel: the runner, metrics and CLI as one agent in a worktree, while I wrote the labeled traces. Labels came from reading the policies, never from running Veto.
+- First numbers (in `docs/EVAL_LOG.md`): 43 of 43 match, with precision and recall at 1.000. That's expected, since labels and policies come from the same reading. It proves the harness, not the policies.
+- Review:
+  - **Label audit:** a reviewer re-derived all 43 labels from the policy text before running the tool, and agreed with every one.
+  - **Fixed:** hostile trace files crashed with a traceback and exit 1. Replay accepted input the server refuses. Zero trace lines passed the CI gate.
+- **Policy gaps found**, recorded in `docs/EVAL_LOG.md` for the eval loop:
+  - negative refunds are allowed
+  - `to: "x@evil.com,y@example.com"` passes the email allowlist
+  - `bcc` and `cc` are never checked
+  - there is no cumulative refund cap
+- Deferred minors:
+  - `expect_policies` cannot tell a fail-closed error violation from a real one
+  - the whole trace file is read into memory
+  - mixing `at` with default times can make time go backwards
+- Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate replay` gives 412 passed, 2 skipped, and 0 mismatches.
