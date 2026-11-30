@@ -67,3 +67,9 @@ No label bugs were found in this iteration, and no group needed a capability the
   - a loop that dodges detection by changing a nonce arg
   - order ids that differ only in case
 - Recall of 1.000 is on traces whose fault types we chose. It says the policies catch what we thought to test, not that they catch everything. That is why the gap probes exist, and the next iteration adds new ones.
+- **Found in review, for the next iteration** (each is a policy decision):
+  - The allowlist regex accepts `%`, so the old percent-hack routing form `x%evil.net@example.com` is allowed.
+  - Local parts have no length limit.
+  - Recipient-like keys other than `to`, `cc` and `bcc` (`reply_to`, `Cc`, `recipients`) are never checked.
+  - The CEL binding truncates strings at a NUL character. That is unreachable today, because the API, the SDK and the trace loader all refuse NUL, but it would matter if one of them stopped.
+
