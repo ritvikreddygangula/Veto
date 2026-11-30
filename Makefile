@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent loadtest docker-build docker-run
 
 install:
 	uv sync
@@ -55,3 +55,10 @@ sim:
 
 demo-agent:
 	uv run python sim/demo_agent.py --replay sim/cassettes/demo.jsonl
+
+RATE ?= 100
+DURATION ?= 60s
+LABEL ?=
+
+loadtest:
+	RATE=$(RATE) DURATION=$(DURATION) LABEL=$(LABEL) loadtest/run.sh

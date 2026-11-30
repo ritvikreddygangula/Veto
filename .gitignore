@@ -28,3 +28,6 @@ htmlcov/
 
 # Agent worktrees
 .claude/worktrees/
+
+# k6 load test output (numbers go to docs/BENCHMARKS.md by hand)
+loadtest/results/
