@@ -9,10 +9,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from veto.engine import Violation
+from veto.jsonsafe import ID_PATTERN
 from veto.policy import Policy
 from veto.state.base import CallRecord, RunView
-
-ID_PATTERN = r"^[A-Za-z0-9_.:-]{1,128}$"
 
 
 class CheckRequest(BaseModel):
