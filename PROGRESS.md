@@ -37,22 +37,31 @@ Key files:
 
 ## Release checklist (yours)
 
-`veto-guard` was still free on PyPI on 2026-11-30.
+`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. `veto-guard` was still free on PyPI on 2026-11-30.
 
-1. [ ] **Rehearse on TestPyPI.** Create an account at test.pypi.org with 2FA, and make an API token scoped to the whole account (needed for the first upload). Then:
+1. [ ] **PyPI pending publisher** (pypi.org, Publishing, with 2FA on). Fill in:
+   - Project name: `veto-guard`
+   - Owner: `ritvikreddygangula`
+   - Repository: `Veto`
+   - Workflow: `publish-sdk.yml`
+   - Environment: `pypi`
+
+   The name is not reserved until the first publish succeeds.
+2. [ ] **GitHub environment:** in the repo, go to Settings, then Environments, then New environment, and name it `pypi`. Under protection rules, add yourself as a Required reviewer, so every publish waits for your approval.
+3. [ ] **Merge** `perf/benchmarks-packaging`, so the workflow is on `main`.
+4. [ ] **Publish:**
    ```bash
-   rm -rf dist/sdk && uv build sdk/python --out-dir dist/sdk
-   UV_PUBLISH_TOKEN=<testpypi token> uv publish --publish-url https://test.pypi.org/legacy/ dist/sdk/*
-   uv run --with veto-guard --index https://test.pypi.org/simple/ --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"
+   git checkout main && git pull
+   git tag veto-guard-v0.1.0 && git push origin veto-guard-v0.1.0
    ```
-2. [ ] **Publish to PyPI.** Use a pypi.org account with 2FA and an account-wide token for the first upload. Run `UV_PUBLISH_TOKEN=<pypi token> uv publish dist/sdk/*`. Once the project exists, replace the token with one scoped to `veto-guard` only. Never commit a token or put it in `.env` in the repo.
-3. [ ] **Tag the release:** `git checkout main && git pull && git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
-4. [ ] **Choose where to deploy, if anywhere.** The API has no authentication, so don't expose it publicly as it is. Options:
+   Then approve the run in the Actions tab. The workflow fails if the tag doesn't match `sdk/python/pyproject.toml`'s version, if the SDK tests fail, or if the wheel contains anything besides `veto_guard`. Check the result with `pip install veto-guard`, or with `uv run --with veto-guard --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"`.
+5. [ ] **Tag the whole project:** `git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
+6. [ ] **Choose where to deploy, if anywhere.** The API has no authentication, so don't expose it publicly as it is. Options:
    - Keep it local and Docker-only (recommended for now).
    - Run it privately on a small VM behind a VPN or a reverse proxy with auth.
    - Host the demo UI (Part 9) with a server bound to loopback on the same host.
 
-  Decide before Part 9.
+   Decide before Part 9.
 
 ## Branch status
 
