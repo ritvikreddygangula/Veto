@@ -185,11 +185,18 @@ class LiveModel:
 
 
 class RecordingModel:
-    """A live model that also appends each request hash and response to a cassette."""
+    """A live model that also records each request hash and response to a cassette.
+
+    Lines go to a temporary file next to the cassette, which replaces it only when the run
+    finishes. A failed recording (a bad key, a model error halfway) leaves the old one intact.
+    """
 
     def __init__(self, live: LiveModel, path: Path) -> None:
         self._live = live
-        self._file = path.open("w", encoding="utf-8")
+        self._path = path
+        self._tmp = path.with_name(path.name + ".partial")
+        self._file = self._tmp.open("w", encoding="utf-8")
+        self._finished = False
 
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
         response = self._live.complete(body)
@@ -199,10 +206,14 @@ class RecordingModel:
         return response
 
     def finish(self) -> None:
-        pass
+        self._file.close()
+        self._tmp.replace(self._path)
+        self._finished = True
 
     def close(self) -> None:
         self._file.close()
+        if not self._finished:
+            self._tmp.unlink(missing_ok=True)
         self._live.close()
 
 

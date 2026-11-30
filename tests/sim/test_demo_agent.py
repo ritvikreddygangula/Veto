@@ -454,3 +454,38 @@ def test_converter_reports_an_unknown_run(tmp_path: Path) -> None:
     assert proc.returncode == 1
     assert "cannot fetch run" in proc.stderr
     assert "Traceback" not in proc.stderr
+
+
+@pytest.mark.parametrize("fail_on_request", [1, 2])
+def test_failed_record_keeps_the_existing_cassette(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_on_request: int
+) -> None:
+    agent = _sim("demo_agent")
+    monkeypatch.setenv("LLM_BASE_URL", "http://model.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "fake-model")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    cassette = tmp_path / "keep.jsonl"
+    cassette.write_text("previous good recording\n")
+    first = _chat(
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [_tool_call("c1", "lookup_order", '{"order_id": "A-1001"}')],
+        }
+    )
+    seen = {"n": 0}
+
+    def model(request: httpx.Request) -> httpx.Response:
+        seen["n"] += 1
+        if seen["n"] >= fail_on_request:
+            return httpx.Response(401, json={"error": "bad key"})
+        return httpx.Response(200, json=first)
+
+    code = agent.main(
+        ["--record", str(cassette)],
+        model_transport=httpx.MockTransport(model),
+        veto_transport=_veto_allows_everything(),
+    )
+    assert code == 1
+    assert cassette.read_text() == "previous good recording\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.jsonl"]
