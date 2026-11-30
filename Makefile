@@ -33,7 +33,7 @@ replay:
 	uv run veto test --policies ./policies --traces ./testdata/traces
 
 sdk-test:
-	uv run pytest sdk/python/tests -q
+	uv run pytest sdk/python/tests -q -p no:asyncio
 
 sdk-build:
 	uv build sdk/python --out-dir dist/sdk
