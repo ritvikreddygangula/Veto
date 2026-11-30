@@ -1,0 +1,360 @@
+"""The store contract: the same behavior tests run against every store (spec section 17)."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from veto.engine import Decision, RunState, Violation
+from veto.state import CheckInput, ConflictError, Decide, Decided, NotFoundError, Store, json_equal
+
+StoreFactory = Callable[..., Awaitable[Store]]
+
+# Microsecond precision and tz-aware UTC, so Postgres timestamptz round-trips it exactly.
+T0 = datetime(2026, 11, 29, 12, 30, 45, 123456, tzinfo=UTC)
+VERSION = "sha256:000000000000"
+
+
+def _decided(decision: str = "allow") -> Decided:
+    violations = [Violation("p1", "block", "nope", False)] if decision != "allow" else []
+    return Decided(Decision(decision, violations, VERSION), latency_us=7)
+
+
+def _allow(_: RunState) -> Decided:
+    return _decided("allow")
+
+
+def _inp(
+    run_id: str = "r1",
+    tool: str = "lookup",
+    args: dict[str, Any] | None = None,
+    key: str | None = None,
+    agent_id: str = "agent",
+) -> CheckInput:
+    return CheckInput(run_id, agent_id, tool, args if args is not None else {}, key)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        value = self.now
+        self.now += timedelta(seconds=1)
+        return value
+
+
+def _capture(seen: list[RunState], decision: str) -> Decide:
+    def decide(state: RunState) -> Decided:
+        seen.append(state)
+        return _decided(decision)
+
+    return decide
+
+
+class _CountingDecide:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, _: RunState) -> Decided:
+        self.calls += 1
+        return _decided("allow")
+
+
+async def test_first_check_creates_run(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, replayed = await store.check(_inp(args={"a": 1}), _allow)
+    assert replayed is False
+    assert rec.call_id.startswith("call_")
+    assert len(rec.call_id) == len("call_") + 26
+    assert (rec.run_id, rec.seq, rec.tool, rec.args) == ("r1", 1, "lookup", {"a": 1})
+    assert rec.decision == "allow"
+    assert rec.status == "allowed"
+    assert rec.result == {}
+    assert rec.policy_version == VERSION
+    assert rec.latency_us == 7
+    assert rec.reported_at is None
+    view = await store.get_run("r1")
+    assert view.agent_id == "agent"
+    assert [c.call_id for c in view.calls] == [rec.call_id]
+
+
+async def test_seq_increments_per_run_and_runs_are_independent(make_store: StoreFactory) -> None:
+    store = await make_store()
+    a1, _ = await store.check(_inp(run_id="a"), _allow)
+    a2, _ = await store.check(_inp(run_id="a"), _allow)
+    b1, _ = await store.check(_inp(run_id="b"), _allow)
+    assert (a1.seq, a2.seq, b1.seq) == (1, 2, 1)
+
+
+async def test_decide_sees_history_and_attempts(make_store: StoreFactory) -> None:
+    store = await make_store()
+    seen: list[RunState] = []
+    await store.check(_inp(tool="t1"), _capture(seen, "allow"))
+    await store.check(_inp(tool="t2"), _capture(seen, "block"))
+    await store.check(_inp(tool="t3"), _capture(seen, "allow"))
+
+    assert seen[0].history == [] and seen[0].attempts == []
+    assert [h.tool for h in seen[1].history] == ["t1"]
+    assert [a.tool for a in seen[1].attempts] == ["t1"]
+    assert [h.tool for h in seen[2].history] == ["t1"]
+    assert [(a.tool, a.decision) for a in seen[2].attempts] == [
+        ("t1", "allow"),
+        ("t2", "block"),
+    ]
+    assert seen[2].run_id == "r1"
+
+
+async def test_fifty_concurrent_checks_get_contiguous_seq(make_store: StoreFactory) -> None:
+    store = await make_store()
+    results = await asyncio.gather(*(store.check(_inp(args={"i": i}), _allow) for i in range(50)))
+    # Seq is exactly 1..50: no gaps, no duplicates.
+    assert sorted(rec.seq for rec, _ in results) == list(range(1, 51))
+    assert len({rec.call_id for rec, _ in results}) == 50
+    assert not any(replayed for _, replayed in results)
+    view = await store.get_run("r1")
+    # No lost records: every check is stored once, in seq order.
+    assert len(view.calls) == 50
+    assert [c.seq for c in view.calls] == list(range(1, 51))
+    assert sorted(c.args["i"] for c in view.calls) == list(range(50))
+    assert {c.call_id: c.seq for c in view.calls} == {rec.call_id: rec.seq for rec, _ in results}
+
+
+async def test_get_run_unknown_is_not_found(make_store: StoreFactory) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.get_run("missing")
+
+
+async def test_agent_id_keeps_first_value(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.check(_inp(agent_id="first"), _allow)
+    await store.check(_inp(agent_id="second"), _allow)
+    assert (await store.get_run("r1")).agent_id == "first"
+
+
+async def test_clock_is_used_for_timestamps(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    first, _ = await store.check(_inp(), _allow)
+    second, _ = await store.check(_inp(), _allow)
+    view = await store.get_run("r1")
+    assert view.started_at == T0
+    assert first.created_at == T0 + timedelta(seconds=1)
+    assert second.created_at == T0 + timedelta(seconds=2)
+    assert [c.created_at for c in view.calls] == [first.created_at, second.created_at]
+
+
+async def test_idempotent_replay_returns_same_record_without_calling_decide(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    decide = _CountingDecide()
+    first, replayed1 = await store.check(_inp(args={"a": 1}, key="k"), decide)
+    second, replayed2 = await store.check(_inp(args={"a": 1}, key="k"), decide)
+    assert (replayed1, replayed2) == (False, True)
+    assert second == first
+    assert decide.calls == 1
+    assert len((await store.get_run("r1")).calls) == 1
+
+
+async def test_idempotency_conflict_on_different_args(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.check(_inp(args={"a": 1}, key="k"), _allow)
+    with pytest.raises(ConflictError, match="different tool or args"):
+        await store.check(_inp(args={"a": 2}, key="k"), _allow)
+    with pytest.raises(ConflictError, match="different tool or args"):
+        await store.check(_inp(tool="other", args={"a": 1}, key="k"), _allow)
+    assert len((await store.get_run("r1")).calls) == 1
+
+
+async def test_idempotency_key_is_scoped_per_run(make_store: StoreFactory) -> None:
+    store = await make_store()
+    decide = _CountingDecide()
+    a, replayed_a = await store.check(_inp(run_id="a", key="k"), decide)
+    b, replayed_b = await store.check(_inp(run_id="b", key="k"), decide)
+    assert (replayed_a, replayed_b) == (False, False)
+    assert a.call_id != b.call_id
+    assert decide.calls == 2
+    assert (await store.get_run("a")).calls[0].call_id == a.call_id
+    assert (await store.get_run("b")).calls[0].call_id == b.call_id
+
+
+async def test_concurrent_same_idempotency_key_creates_one_record(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    decide = _CountingDecide()
+    # Create every task first so all 20 are scheduled before any completes.
+    tasks = [
+        asyncio.ensure_future(store.check(_inp(args={"a": 1}, key="k"), decide)) for _ in range(20)
+    ]
+    results = await asyncio.gather(*tasks)
+    assert decide.calls == 1
+    assert len({rec.call_id for rec, _ in results}) == 1
+    assert sorted(replayed for _, replayed in results) == [False] + [True] * 19
+    assert {rec.seq for rec, _ in results} == {1}
+    # The next distinct check gets seq 2, so seq advanced exactly once.
+    nxt, _ = await store.check(_inp(args={"b": 1}), decide)
+    assert nxt.seq == 2
+    assert len((await store.get_run("r1")).calls) == 2
+
+
+async def test_report_result_moves_status(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    ok, _ = await store.check(_inp(args={"n": 1}), _allow)
+    bad, _ = await store.check(_inp(args={"n": 2}), _allow)
+
+    await store.report_result(ok.call_id, "succeeded", {"id": 5})
+    await store.report_result(bad.call_id, "failed", {"error": "boom"})
+
+    calls = {c.call_id: c for c in (await store.get_run("r1")).calls}
+    assert calls[ok.call_id].status == "succeeded"
+    assert calls[ok.call_id].result == {"id": 5}
+    assert calls[ok.call_id].reported_at is not None
+    assert calls[ok.call_id].reported_at > calls[ok.call_id].created_at
+    assert calls[bad.call_id].status == "failed"
+    assert calls[bad.call_id].result == {"error": "boom"}
+
+
+async def test_get_run_shows_reported_results(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    rec, _ = await store.check(_inp(), _allow)
+    untouched, _ = await store.check(_inp(), _allow)
+    await store.report_result(rec.call_id, "succeeded", {"id": 5, "rows": [1, 2]})
+
+    view = await store.get_run("r1")
+    assert view.started_at == T0
+    reported, other = view.calls
+    assert reported.call_id == rec.call_id
+    assert (reported.status, reported.result) == ("succeeded", {"id": 5, "rows": [1, 2]})
+    assert reported.created_at == T0 + timedelta(seconds=1)
+    assert reported.reported_at == T0 + timedelta(seconds=3)
+    assert other.call_id == untouched.call_id
+    assert (other.status, other.result, other.reported_at) == ("allowed", {}, None)
+
+
+async def test_reported_result_reaches_history(make_store: StoreFactory) -> None:
+    store = await make_store()
+    seen: list[RunState] = []
+    rec, _ = await store.check(_inp(tool="t1"), _allow)
+    await store.report_result(rec.call_id, "succeeded", {"ok": True})
+    await store.check(_inp(tool="t2"), _capture(seen, "allow"))
+    assert [(h.tool, h.status, h.result) for h in seen[0].history] == [
+        ("t1", "succeeded", {"ok": True})
+    ]
+
+
+async def test_report_unknown_call_is_not_found(make_store: StoreFactory) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.report_result("call_missing", "succeeded", {})
+
+
+async def test_report_blocked_call_conflicts(make_store: StoreFactory) -> None:
+    store = await make_store()
+    blocked, _ = await store.check(_inp(), lambda _s: _decided("block"))
+    pending, _ = await store.check(_inp(), lambda _s: _decided("require_approval"))
+    for call in (blocked, pending):
+        with pytest.raises(ConflictError, match="call was not allowed"):
+            await store.report_result(call.call_id, "succeeded", {})
+    assert [c.status for c in (await store.get_run("r1")).calls] == [
+        "blocked",
+        "pending_approval",
+    ]
+
+
+async def test_report_twice_conflicts(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    await store.report_result(rec.call_id, "succeeded", {"v": 1})
+    with pytest.raises(ConflictError, match="result already reported"):
+        await store.report_result(rec.call_id, "failed", {"v": 2})
+    call = (await store.get_run("r1")).calls[0]
+    assert (call.status, call.result) == ("succeeded", {"v": 1})
+
+
+async def test_concurrent_reports_one_wins(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    # Create every task first so all 10 are scheduled before any completes.
+    tasks = [
+        asyncio.ensure_future(store.report_result(rec.call_id, "succeeded", {"winner": i}))
+        for i in range(10)
+    ]
+    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+    conflicts = [o for o in outcomes if isinstance(o, ConflictError)]
+    assert len(conflicts) == 9
+    assert sum(o is None for o in outcomes) == 1
+    winner = outcomes.index(None)
+    call = (await store.get_run("r1")).calls[0]
+    assert call.result == {"winner": winner}
+    assert call.status == "succeeded"
+
+
+async def test_failed_decide_leaves_no_run_behind(make_store: StoreFactory) -> None:
+    store = await make_store()
+
+    def boom(_: RunState) -> Decided:
+        raise RuntimeError("engine blew up")
+
+    with pytest.raises(RuntimeError):
+        await store.check(_inp(agent_id="a1"), boom)
+    with pytest.raises(NotFoundError):
+        await store.get_run("r1")
+    record, _ = await store.check(_inp(agent_id="a2"), _allow)
+    assert record.seq == 1
+    assert (await store.get_run("r1")).agent_id == "a2"
+
+
+async def test_idempotency_treats_bool_and_int_as_different(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.check(_inp(args={"flag": 1}, key="k"), _allow)
+    with pytest.raises(ConflictError):
+        await store.check(_inp(args={"flag": True}, key="k"), _allow)
+
+
+async def test_idempotency_treats_1_and_1_0_as_equal(make_store: StoreFactory) -> None:
+    store = await make_store()
+    first, _ = await store.check(_inp(args={"amount": 1}, key="k"), _allow)
+    again, replayed = await store.check(_inp(args={"amount": 1.0}, key="k"), _allow)
+    assert replayed
+    assert again.call_id == first.call_id
+
+
+async def test_args_round_trip(make_store: StoreFactory) -> None:
+    store = await make_store()
+    args: dict[str, Any] = {
+        "zeta": 1,
+        "alpha": {"nested": {"deep": [1, 2.5, {"x": None}]}, "flag": True},
+        "items": [{"id": 1}, {"id": 2, "tags": ["a", "b"]}, []],
+        "text": "héllo wörld, 日本語, emoji \U0001f600",
+        "big": 1e20,
+        "neg": -42,
+        "frac": 0.125,
+        "empty": {},
+    }
+    rec, _ = await store.check(_inp(args=args), _allow)
+    assert json_equal(rec.args, args)
+    stored = (await store.get_run("r1")).calls[0]
+    assert json_equal(stored.args, args)
+
+
+async def test_violations_round_trip(make_store: StoreFactory) -> None:
+    store = await make_store()
+    violations = [
+        Violation("no_refund_twice", "block", "refund already issued", False),
+        Violation("broken_rule", "block", "rule errored: ünïcode", True),
+    ]
+
+    def block(_: RunState) -> Decided:
+        return Decided(Decision("block", list(violations), VERSION), latency_us=3)
+
+    rec, _ = await store.check(_inp(), block)
+    assert rec.violations == violations
+    stored = (await store.get_run("r1")).calls[0]
+    assert stored.decision == "block"
+    assert stored.status == "blocked"
+    assert stored.violations == violations
+    assert all(isinstance(v, Violation) for v in stored.violations)
