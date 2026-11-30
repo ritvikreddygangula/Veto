@@ -3,7 +3,13 @@ import sys
 from pathlib import Path
 
 SDK_ROOT = Path(__file__).resolve().parents[1]
-MODULES = ["veto_guard", "veto_guard.errors", "veto_guard.client"]
+MODULES = [
+    "veto_guard",
+    "veto_guard.errors",
+    "veto_guard.client",
+    "veto_guard.guard",
+    "veto_guard._json",
+]
 
 BLOCKER = """
 import sys

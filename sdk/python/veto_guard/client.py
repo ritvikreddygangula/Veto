@@ -7,11 +7,15 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
 import httpx
 
 from veto_guard.errors import VetoRequestError, VetoUnavailable
+from veto_guard.guard import make_guard
+
+if TYPE_CHECKING:
+    from veto_guard.guard import GuardDecorator
 
 FailMode = Literal["closed", "open"]
 DECISIONS = frozenset({"allow", "block", "require_approval"})
@@ -133,6 +137,20 @@ class Run:
         """Report how an allowed call went, so later policies can see it."""
         body = {"status": status, "result": {} if result is None else result}
         self.veto._post(f"/v1/calls/{call_id}/result", body)
+
+    @overload
+    def guard[**P, R](self, fn: Callable[P, R], /) -> Callable[P, R]: ...
+    @overload
+    def guard(self, /, *, tool: str | None = None) -> GuardDecorator: ...
+    def guard(
+        self, fn: Callable[..., Any] | None = None, /, *, tool: str | None = None
+    ) -> Callable[..., Any] | GuardDecorator:
+        """Wrap a tool so every call is checked first and reported after.
+
+        Use as `@run.guard` (the tool name is the function name) or `@run.guard(tool="x")`.
+        """
+        decorate = make_guard(self, tool)
+        return decorate if fn is None else decorate(fn)
 
 
 def _request_error(resp: httpx.Response) -> VetoRequestError:
