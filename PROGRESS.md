@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 3 (trace replay) done on `feat/trace-replay`, waiting for your label review, then push and merge.
-- **Current branch:** `feat/trace-replay` (14 commits ahead of `main`, including this correction).
-- **Next step:** after you merge, cut `feat/python-sdk` from the updated `main` and start Part 4 per the roadmap.
-- **Blocked on:** you reviewing the 43 trace labels, then pushing and merging `feat/trace-replay`.
+- **Phase:** Part 4 (Python SDK) done on `feat/python-sdk`, waiting for you to push and merge.
+- **Current branch:** `feat/python-sdk` (17 commits ahead of `main`).
+- **Next step:** after you merge, cut `feat/postgres-store` from the updated `main` and start Part 5 per the roadmap. Docker Desktop must be running first.
+- **Blocked on:** you pushing and merging `feat/python-sdk`, and starting Docker Desktop.
 
 ## Branch status
 
@@ -42,8 +42,8 @@ Key files:
 | 0 | `chore/project-scaffold` | done | yes | yes (PR #1) |
 | 1 | `feat/policy-engine` | done | yes | yes (PR #2) |
 | 2 | `feat/check-api` | done | yes | yes (PR #3) |
-| 3 | `feat/trace-replay` | done | no | no |
-| 4 | `feat/python-sdk` | not started | no | no |
+| 3 | `feat/trace-replay` | done | yes | yes (PR #4) |
+| 4 | `feat/python-sdk` | done | no | no |
 | 5 | `feat/postgres-store` | not started | no | no |
 | 6 | `feat/eval-loop` | not started | no | no |
 | 7 | `perf/benchmarks-packaging` | not started | no | no |
@@ -213,3 +213,33 @@ Only real measurements, with the command, date and hardware.
   - the whole trace file is read into memory
   - mixing `at` with default times can make time go backwards
 - Verified: `HYPOTHESIS_PROFILE=ci make lint typecheck test validate replay` gives 412 passed, 2 skipped, and 0 mismatches.
+
+### 2026-11-29: Python SDK (`feat/python-sdk`)
+
+- Built `veto-guard` in `sdk/python`. It is a separate distribution that depends only on httpx, and it is installed editable into the dev environment through `[tool.uv.sources]`.
+  - `client.py`: `Veto`, `Run.check` and `Run.report`. A 4xx raises `VetoRequestError`. A 5xx, a transport error or a malformed answer raises `VetoUnavailable`. Connection errors are retried twice (0.05 s, then 0.1 s) with the same idempotency key.
+  - `guard.py`: `@run.guard` and `@run.guard(tool=...)`.
+    - Checks the call, then raises `VetoBlocked` or `ApprovalRequired` with readable reasons.
+    - Reports `succeeded` or `failed`. A failed report only logs a warning.
+    - `fail_mode` decides what happens when Veto is down.
+    - `functools.wraps` and the `ParamSpec` types are kept.
+    - Async and generator functions, and invalid tool names, are refused at decoration time.
+  - `_json.py`: binds args to the signature and flattens `**kwargs`. It mirrors the server's strict JSON rules, so unsafe args raise `VetoRequestError` before any request, and unsafe results degrade to a clipped `{"value": str}`.
+- `examples/support_agent.py`: one scripted run that is allowed, needs approval and gets blocked.
+- Isolation:
+  - A ruff banned-api rule blocks `veto` imports.
+  - A subprocess test blocks `veto` imports and imports every module.
+  - The built wheel runs its tests in a clean venv with no server: 81 passed, 5 integration skipped.
+- CI now runs `make sdk-test` and `make sdk-build`.
+- Ran inline, with no parallel lanes, because the tasks were strictly sequential. One opus reviewer checked the whole branch at the end.
+- Review fixes:
+  - Results the server refuses (NUL, ints above 2**64, nesting over 64, over 1 MiB) used to leave the call `allowed` forever, which would block later legitimate refunds.
+  - Lone-surrogate args crashed with a bare `UnicodeEncodeError`.
+  - A kwarg named like `*args` hid the positional values from the policy.
+  - Generator functions were reported before they ran.
+- Deferred minors:
+  - methods send `self` as a string arg, which defeats `repeat-call-loop` across instances
+  - `functools.partial` and callable instances need `tool=` (not yet documented)
+  - the report adds up to `timeout` latency to each tool return
+  - httpx has no lower bound
+- Verified: `make lint typecheck test sdk-test` gives ruff and mypy (strict on `veto_guard`) clean, 523 passed and 2 skipped. `uv build sdk/python` produces the wheel and sdist.
