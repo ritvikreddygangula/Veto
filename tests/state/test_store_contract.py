@@ -358,3 +358,16 @@ async def test_violations_round_trip(make_store: StoreFactory) -> None:
     assert stored.status == "blocked"
     assert stored.violations == violations
     assert all(isinstance(v, Violation) for v in stored.violations)
+
+
+@pytest.mark.parametrize("value", [1e23, 3.0000000000000004e17, 1.2345678901234567e18, -0.0])
+async def test_idempotent_retry_with_large_floats_replays(
+    make_store: StoreFactory, value: float
+) -> None:
+    # jsonb stores these as exact decimals that may load back as ints; a retry must still
+    # be recognized as the same call, not a conflict.
+    store = await make_store()
+    first, _ = await store.check(_inp(args={"amount": value}, key="k"), _allow)
+    again, replayed = await store.check(_inp(args={"amount": value}, key="k"), _allow)
+    assert replayed is True
+    assert again.call_id == first.call_id

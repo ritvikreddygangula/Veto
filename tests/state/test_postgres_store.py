@@ -92,3 +92,28 @@ async def test_duplicate_seq_is_refused_by_the_schema(stores: list[PostgresStore
                 " 'allowed', 1)",
                 (rec.seq,),
             )
+
+
+async def test_a_locked_run_does_not_starve_other_runs() -> None:
+    # Another process holds run "busy" mid-check. Checks queued on it must not take every
+    # pooled connection, or checks on unrelated runs time out.
+    assert URL
+    store = PostgresStore(URL, max_size=3)
+    await store.open()
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as setup:
+        await setup.execute("TRUNCATE calls, runs")
+    await store.check(_inp("busy"), _allow)
+    holder = await psycopg.AsyncConnection.connect(URL)
+    try:
+        await holder.execute("SELECT 1 FROM runs WHERE run_id = 'busy' FOR UPDATE")
+        queued = [asyncio.create_task(store.check(_inp("busy"), _allow)) for _ in range(6)]
+        await asyncio.sleep(0.2)
+        other, _ = await asyncio.wait_for(store.check(_inp("calm"), _allow), timeout=2.0)
+        assert other.seq == 1
+        await asyncio.wait_for(store.ping(), timeout=2.0)
+    finally:
+        await holder.rollback()
+        await holder.close()
+    results = await asyncio.gather(*queued)
+    assert sorted(r.seq for r, _ in results) == list(range(2, 8))
+    await store.close()

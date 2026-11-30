@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import weakref
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -20,7 +22,6 @@ from veto.state.base import (
     Decide,
     NotFoundError,
     RunView,
-    json_equal,
     run_state_from,
     status_for,
     utc_now,
@@ -66,6 +67,12 @@ class PostgresStore:
             kwargs={"connect_timeout": connect_timeout, "application_name": application_name},
         )
         self._migrated = False
+        # One waiter per run per process. Without it, checks queued on a run that another
+        # process holds would each sit on a pooled connection, and checks on every other
+        # run would time out waiting for one. Entries vanish once no check holds them.
+        self._run_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
 
     async def open(self) -> None:
         """Open the pool and apply migrations. Raises psycopg.OperationalError if unreachable."""
@@ -82,7 +89,18 @@ class PostgresStore:
         async with self._pool.connection() as conn:
             await conn.execute("SELECT 1")
 
+    def _run_lock(self, run_id: str) -> asyncio.Lock:
+        lock = self._run_locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._run_locks[run_id] = lock
+        return lock
+
     async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
+        async with self._run_lock(inp.run_id):
+            return await self._check(inp, decide)
+
+    async def _check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
         async with self._pool.connection() as conn, conn.transaction():
             run = await _lock_run(conn, inp.run_id)
             if run is None:
@@ -105,7 +123,14 @@ class PostgresStore:
             if inp.idempotency_key is not None:
                 for stored in calls:
                     if stored.idempotency_key == inp.idempotency_key:
-                        if stored.tool == inp.tool and json_equal(stored.args, inp.args):
+                        # Compare as jsonb, the way the args were stored: a float such as
+                        # 1e23 loads back as an exact int, which Python would call unequal.
+                        cur = await conn.execute(
+                            "SELECT args = %s FROM calls WHERE call_id = %s",
+                            (Jsonb(inp.args), stored.call_id),
+                        )
+                        same = await cur.fetchone()
+                        if stored.tool == inp.tool and same is not None and same[0]:
                             return stored, True
                         raise ConflictError("idempotency_key reused with different tool or args")
 
