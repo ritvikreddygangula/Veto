@@ -43,7 +43,30 @@ if [ "$status" -eq 99 ]; then
   echo "note: a k6 threshold was crossed (reported, not enforced)" >&2
   status=0
 fi
+
+# Latency thresholds only report, but failed requests or checks always fail the run:
+# an error storm must never look like a fast, successful benchmark.
+summary="loadtest/results/${LABEL}.json"
 if [ "$status" -eq 0 ]; then
-  echo "summary written to loadtest/results/${LABEL}.json" >&2
+  if [ ! -f "$summary" ]; then
+    echo "error: k6 wrote no summary to $summary" >&2
+    status=1
+  elif ! python3 - "$summary" <<'PY'
+import json, sys
+v = json.load(open(sys.argv[1]))["veto"]
+bad = v["http_req_failed_rate"] > 0 or v["iteration_ok_rate"] < 1 or v["checks_pass_rate"] < 1
+if bad:
+    print(
+        f"error: requests failed: http_req_failed={v['http_req_failed_rate']:.2%}"
+        f" iteration_ok={v['iteration_ok_rate']:.2%} checks={v['checks_pass_rate']:.2%}",
+        file=sys.stderr,
+    )
+sys.exit(1 if bad else 0)
+PY
+  then
+    status=1
+  else
+    echo "summary written to $summary" >&2
+  fi
 fi
 exit "$status"
