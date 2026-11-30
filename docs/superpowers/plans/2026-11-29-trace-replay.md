@@ -11,7 +11,7 @@
 
 **Tech Stack:** Python 3.12, the existing `veto.engine`, `veto.state.memory` and `veto.policy`.
 
-**Spec:** `docs/Veto.md` sections 13 (`veto test`, exit codes) and 14, and Part 3 in section 20.
+**Spec:** `docs/BUILD_SPEC.md` sections 13 (`veto test`, exit codes) and 14, and Part 3 in section 20.
 
 ## Global Constraints
 

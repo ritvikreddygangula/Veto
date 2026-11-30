@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, httpx (the only runtime dependency), hatchling, pytest with `httpx.MockTransport`, a real `veto serve` subprocess for integration tests.
 
-**Spec:** `docs/Veto.md` section 15 and Part 4. Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`, Part 4 and Review Focus item 5.
+**Spec:** `docs/BUILD_SPEC.md` section 15 and Part 4. Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`, Part 4 and Review Focus item 5.
 
 **Execution:** inline (superpowers:executing-plans), with one final whole-branch reviewer on opus. The tasks are strictly sequential, because each one consumes the previous one's interface, so there is no real parallelism to buy.
 

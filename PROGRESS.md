@@ -6,7 +6,7 @@ Running record of what has been done, decided, and what comes next. Update it at
 
 If the chat is lost, start a new Claude Code session in this repo and say:
 
-> Read `PROGRESS.md`, then `docs/Veto.md` (the spec) and `docs/superpowers/plans/2026-11-29-veto-roadmap.md` (the process). Continue from "Next step".
+> Read `PROGRESS.md`, then `docs/BUILD_SPEC.md` (the spec) and `docs/superpowers/plans/2026-11-29-veto-roadmap.md` (the process). Continue from "Next step".
 
 Then check where the code actually is:
 
@@ -21,7 +21,7 @@ Key files:
 | File | What it is |
 |---|---|
 | `PROGRESS.md` | This file. Current state, decisions, and a log of what happened |
-| `docs/Veto.md` | The build spec: what to build and the acceptance criteria |
+| `docs/BUILD_SPEC.md` | The build spec: what to build and the acceptance criteria |
 | `docs/superpowers/plans/2026-11-29-veto-roadmap.md` | The process: branches, lanes, skills, summary format, your manual steps |
 | `docs/superpowers/plans/<date>-<topic>.md` | The detailed plan for each branch, written when that branch starts |
 | `docs/DECISIONS.md` | Design decisions with reasons (created on the first branch) |
@@ -81,7 +81,7 @@ Only real measurements, with the command, date and hardware.
 
 ### 2026-11-29: Planning
 
-- Read the original spec (`docs/Veto.md`, Go version, 847 lines). Built the explainer page with a live simulator of the five starter policies.
+- Read the original spec (`docs/BUILD_SPEC.md`, Go version, 847 lines). Built the explainer page with a live simulator of the five starter policies.
 - Found a labeling bug in the spec: a refund of exactly 500.0 was listed as benign (allow), but the approval policy fires above 100.0. Fixed the label to `require_approval`, and the spec keeps a note about it.
 - Switched the whole project from Go to Python (D-008).
 - Checked that Google has an official CEL library for Python: `cel-expr-python` 0.1.4, released 2026-11-06, maintained by the CEL team and built on their C++ engine. Read its type stubs: it supports map and list types, timestamps and `datetime`, and compile-once evaluation. It has no evaluation timeout or cost limit, so the spec drops the 50 ms timeout and logs slow evaluations instead (D-009).

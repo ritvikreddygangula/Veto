@@ -9,14 +9,14 @@
 - `loadtest/check.js` (k6) drives realistic lookup, refund and report runs at fixed arrival rates. It runs from the `grafana/k6` Docker image when k6 isn't installed.
 - A multi-stage `Dockerfile` installs from `uv.lock`.
 
-**Spec:** `docs/Veto.md` section 18 and Part 7. Roadmap: Part 7. D-019.
+**Spec:** `docs/BUILD_SPEC.md` section 18 and Part 7. Roadmap: Part 7. D-019.
 
 ## Global Constraints
 
 - Every number in the docs names the command, date, git commit, hardware, Python version, `cel-expr-python` version, store, policy count and rps. No targets are stated as results. If the load generator is the bottleneck, say so.
 - D-009 (no evaluation timeout) is justified by the slowest benchmark case, recorded.
 - The image is based on `python:3.12-slim`, runs as a non-root user, and uses `veto serve` as its entrypoint, binding `0.0.0.0` inside the container. The unauthenticated warning is printed.
-- `docs/Veto.md` moves to `docs/BUILD_SPEC.md`, and every reference to it is updated.
+- `docs/BUILD_SPEC.md` moves to `docs/BUILD_SPEC.md`, and every reference to it is updated.
 
 ## Review Focus
 

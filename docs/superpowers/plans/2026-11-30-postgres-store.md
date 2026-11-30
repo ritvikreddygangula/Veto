@@ -12,7 +12,7 @@
 
 **Tech Stack:** psycopg 3 (`psycopg[binary]`), `psycopg_pool`, and Postgres 17 in Docker Compose.
 
-**Spec:** `docs/Veto.md` sections 11, 12, 13 and Part 5. Roadmap: Part 5.
+**Spec:** `docs/BUILD_SPEC.md` sections 11, 12, 13 and Part 5. Roadmap: Part 5.
 
 ## Global Constraints
 
