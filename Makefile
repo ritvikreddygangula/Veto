@@ -62,3 +62,10 @@ LABEL ?=
 
 loadtest:
 	RATE=$(RATE) DURATION=$(DURATION) LABEL=$(LABEL) loadtest/run.sh
+
+docker-build:
+	docker build -t veto:dev .
+
+# The container binds 0.0.0.0; publish it on host loopback only.
+docker-run:
+	docker run --rm -p 127.0.0.1:8080:8080 veto:dev
