@@ -101,6 +101,17 @@ async def _preflight(database_url: str) -> None:
         await migrate(conn)
 
 
+def _redact(message: str, database_url: str) -> str:
+    """Remove the URL's password from a message, in case a driver ever echoes it."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        password = conninfo_to_dict(database_url).get("password")
+    except Exception:
+        return message
+    return message.replace(str(password), "***") if password else message
+
+
 def _serve(
     addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
@@ -136,9 +147,17 @@ def _serve(
 
         try:
             asyncio.run(_preflight(database_url))
+        except psycopg.ProgrammingError:
+            # An unparsable URL is echoed whole in psycopg's message, password included.
+            print(
+                "veto serve: --database-url is not a valid connection string;"
+                " expected postgresql://user:password@host:port/db",
+                file=sys.stderr,
+            )
+            return 2
         except psycopg.Error as exc:
-            # psycopg's messages name host and port, never the password.
-            print(f"veto serve: cannot connect to database: {exc}".rstrip(), file=sys.stderr)
+            message = _redact(str(exc).strip(), database_url)
+            print(f"veto serve: cannot connect to database: {message}", file=sys.stderr)
             return 1
         store = PostgresStore(database_url)
     if not is_loopback(host):

@@ -36,3 +36,14 @@ def test_unreachable_database_exits_1_without_leaking_password() -> None:
     assert "cannot connect to database" in proc.stderr
     assert "Traceback" not in proc.stderr
     assert "s3cret-pw" not in proc.stderr
+
+
+def test_malformed_database_url_exits_2_without_leaking_password(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = main(
+        ["serve", "--store", "postgres", "--database-url", "postgres//veto:s3cret-pw@h:5432/db"]
+    )
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "--database-url" in err and "s3cret-pw" not in err
