@@ -19,5 +19,6 @@ jobs:
       - run: make typecheck
       - run: make test
       - run: make sdk-test
+      - run: make sdk-build
       - run: make validate
       - run: make replay

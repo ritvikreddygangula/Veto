@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build
 
 install:
 	uv sync
@@ -34,3 +34,6 @@ replay:
 
 sdk-test:
 	uv run pytest sdk/python/tests -q
+
+sdk-build:
+	uv build sdk/python --out-dir dist/sdk
