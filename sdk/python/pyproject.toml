@@ -29,3 +29,7 @@ extend-select = ["TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "veto".msg = "veto-guard must never import the server package"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: starts a real veto server subprocess"]
