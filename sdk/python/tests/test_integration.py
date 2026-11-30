@@ -154,3 +154,18 @@ def test_guard_fails_closed_when_server_stops() -> None:
         with pytest.raises(VetoUnavailable):
             lookup_order("A-2")
     assert ran == [True]
+
+
+def test_results_the_server_would_refuse_still_record_success(server_url: str) -> None:
+    hostile = ["a\x00b", 2**70, "\ud800", "x" * 1_100_000]
+    with Veto(server_url, timeout=2.0) as veto:
+        run = veto.start_run()
+
+        @run.guard
+        def lookup_order(order_id: str, payload: int) -> object:
+            return hostile[payload]
+
+        for i in range(len(hostile)):
+            assert lookup_order("A-1", i) is hostile[i]
+    stored = httpx.get(f"{server_url}/v1/runs/{run.run_id}").json()
+    assert [c["status"] for c in stored["calls"]] == ["succeeded"] * len(hostile)

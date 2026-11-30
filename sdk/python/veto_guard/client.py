@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, overload
 
 import httpx
 
+from veto_guard._json import check_result, normalize_args
 from veto_guard.errors import VetoRequestError, VetoUnavailable
 from veto_guard.guard import make_guard
 
@@ -122,7 +123,7 @@ class Run:
             "run_id": self.run_id,
             "agent_id": self.veto.agent_id,
             "tool": tool,
-            "args": {} if args is None else args,
+            "args": {} if args is None else normalize_args(args),
             "idempotency_key": idempotency_key or uuid.uuid4().hex,
         }
         resp = self.veto._post("/v1/check", body)
@@ -135,7 +136,9 @@ class Run:
         result: dict[str, Any] | None = None,
     ) -> None:
         """Report how an allowed call went, so later policies can see it."""
-        body = {"status": status, "result": {} if result is None else result}
+        result = {} if result is None else result
+        check_result(result)
+        body = {"status": status, "result": result}
         self.veto._post(f"/v1/calls/{call_id}/result", body)
 
     @overload

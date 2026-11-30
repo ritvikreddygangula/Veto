@@ -101,3 +101,62 @@ def test_shape_result_circular_and_unprintable_values_never_raise() -> None:
             raise RuntimeError("no")
 
     assert shape_result(Hostile()) == {"value": "<unprintable Hostile>"}
+
+
+def _nested(depth: int) -> Any:
+    value: Any = []
+    for _ in range(depth - 1):
+        value = [value]
+    return value
+
+
+SERVER_REFUSES = [
+    "a\x00b",
+    "\ud800",
+    {"k\x00": 1},
+    2**70,
+    -(2**63) - 1,
+    _nested(65),
+    "x" * 1_100_000,
+]
+
+
+@pytest.mark.parametrize("bad", SERVER_REFUSES, ids=lambda v: repr(v)[:20])
+def test_encode_args_refuses_what_the_server_would_refuse(bad: Any) -> None:
+    def f(x: Any) -> None: ...
+
+    with pytest.raises(VetoRequestError) as info:
+        _encode(f, bad)
+    assert info.value.code == "invalid_args"
+
+
+def test_encode_args_accepts_the_server_limits_themselves() -> None:
+    def f(x: Any, y: Any, z: Any) -> None: ...
+
+    assert _encode(f, 2**64 - 1, -(2**63), _nested(63)) == {
+        "x": 2**64 - 1,
+        "y": -(2**63),
+        "z": _nested(63),
+    }
+
+
+def test_kwarg_named_like_varargs_is_refused() -> None:
+    def f(a: int, *items: int, **kw: Any) -> None: ...
+
+    with pytest.raises(VetoRequestError, match="items"):
+        _encode(f, 1, 2, 3, items="KW")
+
+
+@pytest.mark.parametrize("bad", SERVER_REFUSES, ids=lambda v: repr(v)[:20])
+def test_shape_result_degrades_what_the_server_would_refuse(bad: Any) -> None:
+    shaped = shape_result(bad)
+    assert set(shaped) == {"value"}
+    text = shaped["value"]
+    assert isinstance(text, str)
+    assert "\x00" not in text and len(text) <= 4100
+    text.encode("utf-8")  # no lone surrogates left
+
+
+def test_shape_result_degrades_a_dict_the_server_would_refuse() -> None:
+    shaped = shape_result({"note": "a\x00b"})
+    assert shaped == {"value": "{'note': 'a\\x00b'}"}
