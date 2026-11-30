@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent
 
 install:
 	uv sync
@@ -49,3 +49,9 @@ db-down:
 
 test-pg:
 	VETO_TEST_DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest -q
+
+sim:
+	uv run python sim/generate.py --seed 7 --runs 200 --fault-rate 0.3 --out testdata/traces/generated/seed7.jsonl
+
+demo-agent:
+	uv run python sim/demo_agent.py --replay sim/cassettes/demo.jsonl

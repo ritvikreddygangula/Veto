@@ -18,7 +18,7 @@ policies:
 
 def test_validate_starter_ok(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["validate", "--policies", "policies"]) == 0
-    assert re.fullmatch(r"ok: 5 policies, sha256:[0-9a-f]{12}\n", capsys.readouterr().out)
+    assert re.fullmatch(r"ok: 6 policies, sha256:[0-9a-f]{12}\n", capsys.readouterr().out)
 
 
 def test_validate_invalid_file_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -44,4 +44,4 @@ def test_validate_uses_veto_policies_env(
 ) -> None:
     monkeypatch.setenv("VETO_POLICIES", "policies/starter.yaml")
     assert main(["validate"]) == 0
-    assert capsys.readouterr().out.startswith("ok: 5 policies")
+    assert capsys.readouterr().out.startswith("ok: 6 policies")

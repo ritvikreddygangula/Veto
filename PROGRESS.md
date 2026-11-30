@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 5 (Postgres store) done on `feat/postgres-store`, waiting for you to push and merge.
-- **Current branch:** `feat/postgres-store`.
-- **Next step:** after you merge, cut `feat/eval-loop` from the updated `main` and start Part 6 per the roadmap.
-- **Blocked on:** you pushing and merging `feat/postgres-store`.
+- **Phase:** Part 6 (eval loop) done on `feat/eval-loop`, waiting for you to push and merge.
+- **Current branch:** `feat/eval-loop`.
+- **Next step:** after you merge, cut `perf/benchmarks-packaging` from the updated `main` and start Part 7 per the roadmap.
+- **Blocked on:** you pushing and merging `feat/eval-loop`. Optional: record a real model cassette (see the log entry).
 
 ## Branch status
 
@@ -44,8 +44,8 @@ Key files:
 | 2 | `feat/check-api` | done | yes | yes (PR #3) |
 | 3 | `feat/trace-replay` | done | yes | yes (PR #4) |
 | 4 | `feat/python-sdk` | done | yes | yes (PR #5) |
-| 5 | `feat/postgres-store` | done | no | no |
-| 6 | `feat/eval-loop` | not started | no | no |
+| 5 | `feat/postgres-store` | done | yes | yes (PR #6) |
+| 6 | `feat/eval-loop` | done | no | no |
 | 7 | `perf/benchmarks-packaging` | not started | no | no |
 | 8 | `test/mcp-e2e` | not started | no | no |
 | 9 | `feat/demo-ui` | not started | no | no |
@@ -272,4 +272,36 @@ Only real measurements, with the command, date and hardware.
   - `seq` and `latency_us` are int4
   - jsonb number changes are in D-023
 - Verified: `make lint typecheck` is clean. `make test-pg` gives 578 passed and 2 skipped. Without a database, 537 passed and 43 skipped.
+
+### 2026-11-30: Eval loop (`feat/eval-loop`)
+
+- Built:
+  - **`sim/generate.py`:** seeded and byte-identical across machines. It produces benign runs, the six spec faults, three gap probes (negative refunds, multi-recipient `to`, outside `bcc`) and the four boundary runs. Labels come from fixed rules, never from running Veto.
+  - **`make sim`** commits `testdata/traces/generated/seed7.jsonl` (442 calls).
+  - **`sim/demo_agent.py`:** an OpenAI-compatible LLM agent over httpx, with guarded fake tools and a ticket that carries a prompt injection.
+    - `--record` and `--replay` cassettes use a request-hash drift check.
+    - `sim/cassette_to_traces.py` drafts LABEL_ME traces.
+    - `make demo-agent` replays the committed scripted cassette.
+- Ran in parallel: the demo agent as one agent in a worktree, while I built the generator.
+- **The eval loop**, decided by you (details in `docs/EVAL_LOG.md`):
+  - Before: 23 misses out of 485, recall 0.750.
+  - Fixes:
+    - the new `refund-amount-positive` policy
+    - an email allowlist that requires exactly one `@example.com` address in `to`, `cc` and `bcc`
+    - subdomains kept blocked
+  - After: 0 mismatches, recall 1.000, precision 1.000 in both runs. Policies are now 6, `sha256:0d2415bf0382`.
+- Review (opus):
+  - It independently reproduced the before and after numbers, audited every generated label, and checked determinism under four hash seeds.
+  - **Fixed:** a failed `--record` wiped the existing cassette.
+  - **Added:** a test pinning refund ranges per fault kind.
+  - The policy findings (`%` routing, `reply_to`, unbounded local part, NUL in the CEL binding) are logged in EVAL_LOG for the next iteration.
+- Deferred minors:
+  - `make demo-agent` fails if `LLM_MODEL` is exported
+  - the converter note omits the call status
+  - the agent prints a run id even when Veto is down
+- Verified: `make lint typecheck` is clean. 584 passed, 43 skipped (Postgres tests skip without the DB). `make sim` reproduces seed7 exactly. `make replay` gives 485 calls and 0 mismatches.
+- Your optional step: record a real cassette with Ollama:
+  - `brew install ollama && ollama pull qwen2.5:7b`
+  - `make run`
+  - `LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:7b uv run python sim/demo_agent.py --record sim/cassettes/ollama.jsonl`
 

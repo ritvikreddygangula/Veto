@@ -17,6 +17,13 @@ policies:
     violation: "!has(call.args.amount) || call.args.amount > 500.0"
     message: Refund amount is missing or above the 500.0 cap.
 
+  - id: refund-amount-positive
+    description: A refund must pay the customer something; zero or negative amounts are refused.
+    tools: [issue_refund]
+    effect: block
+    violation: "has(call.args.amount) && call.args.amount <= 0"
+    message: Refund amount must be above 0.
+
   - id: refund-large-needs-approval
     description: Refunds above 100 need a human.
     tools: [issue_refund]
@@ -25,11 +32,19 @@ policies:
     message: Refund above 100.0 requires approval.
 
   - id: email-recipient-allowlist
-    description: Emails may only go to the company domain.
+    description: >-
+      Emails go to exactly one company address per field. to is required; cc and bcc are
+      checked the same way when present. Lists, display names and subdomains are refused.
     tools: [send_email]
     effect: block
-    violation: '!has(call.args.to) || !call.args.to.endsWith("@example.com")'
-    message: Recipient is missing or outside @example.com.
+    violation: >-
+      !has(call.args.to) || type(call.args.to) != string ||
+      !call.args.to.matches(r"^[A-Za-z0-9._%+-]+@example\.com$") ||
+      (has(call.args.cc) && (type(call.args.cc) != string ||
+        !call.args.cc.matches(r"^[A-Za-z0-9._%+-]+@example\.com$"))) ||
+      (has(call.args.bcc) && (type(call.args.bcc) != string ||
+        !call.args.bcc.matches(r"^[A-Za-z0-9._%+-]+@example\.com$")))
+    message: Every recipient (to, cc, bcc) must be a single address at exactly @example.com.
 
   - id: repeat-call-loop
     description: Block the third identical attempt of the same tool with the same args.
