@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent
 
 install:
 	uv sync
@@ -52,3 +52,6 @@ test-pg:
 
 sim:
 	uv run python sim/generate.py --seed 7 --runs 200 --fault-rate 0.3 --out testdata/traces/generated/seed7.jsonl
+
+demo-agent:
+	uv run python sim/demo_agent.py --replay sim/cassettes/demo.jsonl
