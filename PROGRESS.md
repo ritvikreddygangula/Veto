@@ -31,7 +31,7 @@ Key files:
 ## Current state
 
 - **Phase:** Part 4 (Python SDK) done on `feat/python-sdk`, waiting for you to push and merge.
-- **Current branch:** `feat/python-sdk` (17 commits ahead of `main`).
+- **Current branch:** `feat/python-sdk` (17 commits ahead of `main`, including this correction).
 - **Next step:** after you merge, cut `feat/postgres-store` from the updated `main` and start Part 5 per the roadmap. Docker Desktop must be running first.
 - **Blocked on:** you pushing and merging `feat/python-sdk`, and starting Docker Desktop.
 
