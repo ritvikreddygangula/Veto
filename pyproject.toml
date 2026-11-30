@@ -29,7 +29,11 @@ dev = [
     "types-protobuf",
     "hypothesis",
     "pytest-benchmark",
+    "veto-guard",
 ]
+
+[tool.uv.sources]
+veto-guard = { path = "sdk/python", editable = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -39,7 +43,7 @@ build-backend = "hatchling.build"
 packages = ["src/veto"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "sdk/python/tests"]
 addopts = "--benchmark-skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

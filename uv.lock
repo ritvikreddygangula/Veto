@@ -905,6 +905,7 @@ dev = [
     { name = "ruff" },
     { name = "types-protobuf" },
     { name = "types-pyyaml" },
+    { name = "veto-guard" },
 ]
 
 [package.metadata]
@@ -928,4 +929,16 @@ dev = [
     { name = "ruff" },
     { name = "types-protobuf" },
     { name = "types-pyyaml" },
+    { name = "veto-guard", editable = "sdk/python" },
 ]
+
+[[package]]
+name = "veto-guard"
+version = "0.1.0"
+source = { editable = "sdk/python" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx" }]

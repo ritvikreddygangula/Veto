@@ -33,4 +33,4 @@ replay:
 	uv run veto test --policies ./policies --traces ./testdata/traces
 
 sdk-test:
-	@echo "the veto-guard SDK arrives later"
+	uv run pytest sdk/python/tests -q

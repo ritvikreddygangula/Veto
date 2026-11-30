@@ -18,5 +18,6 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+      - run: make sdk-test
       - run: make validate
       - run: make replay
