@@ -31,7 +31,7 @@ Key files:
 ## Current state
 
 - **Phase:** Part 3 (trace replay) done on `feat/trace-replay`, waiting for your label review, then push and merge.
-- **Current branch:** `feat/trace-replay` (14 commits ahead of `main`, including this update).
+- **Current branch:** `feat/trace-replay` (14 commits ahead of `main`, including this correction).
 - **Next step:** after you merge, cut `feat/python-sdk` from the updated `main` and start Part 4 per the roadmap.
 - **Blocked on:** you reviewing the 43 trace labels, then pushing and merging `feat/trace-replay`.
 
