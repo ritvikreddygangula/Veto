@@ -30,3 +30,10 @@ async def test_store_is_closed_on_shutdown(engine: Engine, store: FakeStore) -> 
     async with app.router.lifespan_context(app):
         assert not store.closed
     assert store.closed
+
+
+async def test_store_is_opened_before_serving(engine: Engine, store: FakeStore) -> None:
+    app = create_app(engine, store)
+    assert not store.opened
+    async with app.router.lifespan_context(app):
+        assert store.opened

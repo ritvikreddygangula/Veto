@@ -37,6 +37,7 @@ class FakeStore:
         self._calls: dict[str, CallRecord] = {}
         self.ping_error: Exception | None = None
         self.closed = False
+        self.opened = False
 
     async def check(self, inp: CheckInput, decide: Decide) -> tuple[CallRecord, bool]:
         async with self._lock:
@@ -97,6 +98,9 @@ class FakeStore:
     async def ping(self) -> None:
         if self.ping_error is not None:
             raise self.ping_error
+
+    async def open(self) -> None:
+        self.opened = True
 
     async def close(self) -> None:
         self.closed = True
