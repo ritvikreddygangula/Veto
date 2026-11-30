@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build
 
 install:
 	uv sync
@@ -33,4 +33,7 @@ replay:
 	uv run veto test --policies ./policies --traces ./testdata/traces
 
 sdk-test:
-	@echo "the veto-guard SDK arrives later"
+	uv run pytest sdk/python/tests -q -p no:asyncio
+
+sdk-build:
+	uv build sdk/python --out-dir dist/sdk

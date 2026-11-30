@@ -135,3 +135,19 @@ Options: cache the converted values per call record; cap the total stored size p
 Chosen for now: observe. Building the policy input is timed and logged when it exceeds `--slow-eval-warn`, so the cost is visible.
 Reason: the spec says not to optimize before measuring. This is now measured, but fixing it changes the engine and store contract, which belongs with the benchmarks work. Cost: an unauthenticated client can slow every run by growing one run. Mitigations, in order: a conversion cache per call record, then a per-run size budget.
 Revisit when: benchmarks and packaging (Part 7). This is the first item there.
+
+## D-020: The SDK's fail modes and what counts as "unavailable"   (2026-11-29, Python SDK)
+Context: section 15 says `fail_mode="open"` runs the tool when Veto is unreachable or times out, and is silent on server errors and refusals.
+Options: treat every SDK error alike; split them by whether a retry could ever succeed.
+Chosen: two families.
+- `VetoUnavailable` covers connection errors, timeouts, 5xx and malformed or unknown answers. Here `fail_mode` decides: closed raises, open runs the tool unreported with a warning.
+- `VetoRequestError` covers any 4xx, plus args the SDK refuses locally. It always raises.
+Reason: a 4xx is deterministic. Failing open on it would let a malformed call skip the policy every time. Cost: under `open`, a buggy server that answers 200 with garbage runs the tool unchecked.
+Revisit when: servers report health in a way the SDK can trust.
+
+## D-021: The SDK mirrors the server's JSON rules instead of importing them   (2026-11-29, Python SDK)
+Context: the server refuses NUL, lone surrogates, ints outside [-2**63, 2**64-1], nesting over 64 and bodies over 1 MiB (D-014 to D-017). `veto-guard` may not import `veto`.
+Chosen: copy the limits into `veto_guard/_json.py`. Args that break them raise `VetoRequestError` before sending. Results that break them degrade to a clipped `{"value": str}` of at most 4096 characters, so the call still records as `succeeded`.
+Reason: an unreported result leaves the call `allowed`, and policies that need a prior success would then block legitimate calls. Cost: two copies of the limits, which a real-server integration test keeps honest.
+Revisit when: the limits change. Update both places.
+

@@ -29,7 +29,11 @@ dev = [
     "types-protobuf",
     "hypothesis",
     "pytest-benchmark",
+    "veto-guard",
 ]
+
+[tool.uv.sources]
+veto-guard = { path = "sdk/python", editable = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -39,7 +43,7 @@ build-backend = "hatchling.build"
 packages = ["src/veto"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "sdk/python/tests"]
 addopts = "--benchmark-skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -55,10 +59,10 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src"]
+files = ["src", "sdk/python/veto_guard"]
 
 [[tool.mypy.overrides]]
-module = ["veto.engine.*", "veto.policy.*"]
+module = ["veto.engine.*", "veto.policy.*", "veto_guard", "veto_guard.*"]
 strict = true
 
 [[tool.mypy.overrides]]
