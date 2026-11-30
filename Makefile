@@ -30,7 +30,7 @@ validate:
 	uv run veto validate --policies ./policies
 
 replay:
-	@echo "veto test arrives with trace replay"
+	uv run veto test --policies ./policies --traces ./testdata/traces
 
 sdk-test:
 	@echo "the veto-guard SDK arrives later"

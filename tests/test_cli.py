@@ -28,12 +28,6 @@ def test_parse_addr_rejects_bad_values(bad: str) -> None:
         parse_addr(bad)
 
 
-@pytest.mark.parametrize("cmd", ["test"])
-def test_unbuilt_commands_return_2(cmd: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([cmd]) == 2
-    assert "not implemented yet" in capsys.readouterr().err
-
-
 def test_serve_bad_addr_returns_2(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["serve", "--addr", "nope"]) == 2
     assert "addr" in capsys.readouterr().err

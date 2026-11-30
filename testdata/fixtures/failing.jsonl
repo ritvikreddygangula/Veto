@@ -1,0 +1,1 @@
+{"run_id": "wrong-label", "step": 1, "tool": "issue_refund", "args": {"order_id": "A-1", "amount": 20.0}, "expect": "allow", "note": "deliberately wrong label: a refund with no lookup is a block. Used only to prove veto test exits 1."}

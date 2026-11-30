@@ -15,12 +15,17 @@ from veto.config import parse_duration_ms
 from veto.engine import Engine
 from veto.logging import configure_logging
 from veto.policy import PolicyError, load_policies
+from veto.replay.metrics import Summary, summarize
+from veto.replay.report import render_json, render_text
+from veto.replay.runner import replay_sync
+from veto.replay.traces import TraceError, load_traces
 from veto.state.memory import MemoryStore
 
 log = logging.getLogger("veto")
 
 DEFAULT_ADDR = "127.0.0.1:8080"
 DEFAULT_POLICIES = "./policies"
+DEFAULT_TRACES = "./testdata/traces"
 DEFAULT_STORE = "memory"
 DEFAULT_SLOW_EVAL_WARN = "50ms"
 
@@ -43,6 +48,17 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def _threshold(text: str) -> float:
+    """Parse a --min-* value: a number from 0.0 to 1.0. NaN and inf are rejected."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be between 0.0 and 1.0, got {text!r}")
+    return value
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="veto", description="Policy checks for agent tool calls.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -58,7 +74,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     validate = sub.add_parser("validate", help="validate policy files")
     validate.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
-    sub.add_parser("test", help="replay labeled traces against policies")
+    test = sub.add_parser("test", help="replay labeled traces against policies")
+    test.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
+    test.add_argument("--traces", default=DEFAULT_TRACES, help="a .jsonl file or a directory")
+    test.add_argument("--json", action="store_true", help="print one JSON object")
+    test.add_argument("--min-precision", type=_threshold, default=0.0)
+    test.add_argument("--min-recall", type=_threshold, default=0.0)
     return parser
 
 
@@ -112,14 +133,47 @@ def _validate(policies: str) -> int:
     return 0
 
 
+def _threshold_failures(summary: Summary, min_precision: float, min_recall: float) -> list[str]:
+    """Name each metric below its threshold. A null metric fails any threshold above 0.0."""
+    failures = []
+    for name, value, minimum in (
+        ("precision", summary.precision, min_precision),
+        ("recall", summary.recall, min_recall),
+    ):
+        if value is None and minimum > 0.0:
+            failures.append(f"{name} is null (no data), below --min-{name} {minimum}")
+        elif value is not None and value < minimum:
+            failures.append(f"{name} {value:.3f} is below --min-{name} {minimum}")
+    return failures
+
+
+def _test(
+    policies: str, traces: str, as_json: bool, min_precision: float, min_recall: float
+) -> int:
+    """Replay labeled traces. Exit 1 on a mismatch or missed threshold, 2 on a load error."""
+    try:
+        engine = Engine.from_policy_set(load_policies(policies))
+        lines = load_traces(traces)
+    except (PolicyError, TraceError) as exc:
+        print(f"veto test: {exc}", file=sys.stderr)
+        return 2
+    outcomes = replay_sync(engine, lines)
+    summary = summarize(outcomes)
+    render = render_json if as_json else render_text
+    print(render(outcomes, summary).rstrip("\n"))
+    failures = _threshold_failures(summary, min_precision, min_recall)
+    for failure in failures:
+        print(f"veto test: {failure}", file=sys.stderr)
+    return 1 if summary.mismatches or failures else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.slow_eval_warn)
     if args.command == "validate":
         return _validate(args.policies)
-    print(f"veto {args.command}: not implemented yet", file=sys.stderr)
-    return 2
+    return _test(args.policies, args.traces, args.json, args.min_precision, args.min_recall)
 
 
 if __name__ == "__main__":
