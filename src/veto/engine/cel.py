@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -99,6 +100,52 @@ def _escape(text: str) -> str:
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+_FAST_PATH_MAX_DEPTH = 100  # deeper input takes the recursive path, which fails closed
+
+
+def _plain(value: Any, widen_ints: bool) -> bool:
+    """True if _to_cel would return an equal value, so the value can be used as it is.
+
+    Plain means built only from dict, list, str keys and JSON scalars, with nothing to
+    widen or escape and no datetimes. Exact types only: subclasses and tuples take the
+    slow path. Iterative, and cheap next to rebuilding: most stored args are plain, and
+    converting them was most of each check's cost on long runs (D-019).
+    """
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        v, depth = stack.pop()
+        t = type(v)
+        if t is str:
+            if widen_ints and not v.isascii() and not _is_unicode_safe(v):
+                return False
+        elif t is int:
+            if widen_ints and not _INT_MIN <= v <= _UINT_MAX:
+                return False
+        elif t is dict or t is list:
+            if depth >= _FAST_PATH_MAX_DEPTH:
+                return False
+            if t is dict:
+                for k in v:
+                    if type(k) is not str or (
+                        widen_ints and not k.isascii() and not _is_unicode_safe(k)
+                    ):
+                        return False
+                stack.extend((x, depth + 1) for x in v.values())
+            else:
+                stack.extend((x, depth + 1) for x in v)
+        elif not (v is None or t is float or t is bool):
+            return False
+    return True
+
+
+@functools.lru_cache(maxsize=8192)
+def _timestamp(value: datetime) -> Timestamp:
+    """One Timestamp per instant. Runs repeat the same `at` values on every check."""
+    ts = Timestamp()
+    ts.FromDatetime(value.astimezone(UTC))
+    return ts
+
+
 def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
     """Convert nested datetimes to protobuf Timestamps.
 
@@ -110,6 +157,35 @@ def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
     run, so one odd value stored earlier in a run cannot fail every later call. The
     current call is checked by _check_call and fails closed instead.
     """
+    # Exact types first: this runs for every value in every history entry on every check,
+    # and the isinstance checks against Mapping below are slow ABC checks (D-019).
+    t = type(value)
+    if t is str:
+        if widen_ints and not value.isascii() and not _is_unicode_safe(value):
+            return _escape(value)
+        return value
+    if value is None or t is float or t is bool:
+        return value
+    if t is int:
+        if widen_ints and not _INT_MIN <= value <= _UINT_MAX:
+            return _widen_int(value)
+        return value
+    if t is datetime:
+        if value.tzinfo is None:
+            raise CelEvalError("datetime must be timezone-aware")
+        return _timestamp(value)
+    if t is dict:
+        if _plain(value, widen_ints):
+            return value
+        return {
+            _to_cel(k, widen_ints=widen_ints): _to_cel(v, widen_ints=widen_ints)
+            for k, v in value.items()
+        }
+    if t is list:
+        if _plain(value, widen_ints):
+            return value
+        return [_to_cel(v, widen_ints=widen_ints) for v in value]
+    # Subclasses, tuples and other mappings take the general path.
     if widen_ints and isinstance(value, str) and not _is_unicode_safe(value):
         return _escape(value)
     if (
@@ -122,9 +198,7 @@ def _to_cel(value: Any, *, widen_ints: bool = False) -> Any:
     if isinstance(value, datetime):
         if value.tzinfo is None:
             raise CelEvalError("datetime must be timezone-aware")
-        ts = Timestamp()
-        ts.FromDatetime(value.astimezone(UTC))
-        return ts
+        return _timestamp(value)
     if isinstance(value, Mapping):
         return {
             _to_cel(k, widen_ints=widen_ints): _to_cel(v, widen_ints=widen_ints)
