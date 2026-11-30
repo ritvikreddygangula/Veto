@@ -15,6 +15,10 @@ from veto_guard.errors import VetoRequestError, VetoUnavailable
 
 FailMode = Literal["closed", "open"]
 DECISIONS = frozenset({"allow", "block", "require_approval"})
+# Only errors raised before the request left this process are retried. Anything later
+# (a read timeout, a dropped connection) may have reached the server.
+RETRYABLE = (httpx.ConnectError, httpx.ConnectTimeout)
+BACKOFF = (0.05, 0.1)
 
 
 @dataclass(frozen=True)
@@ -82,10 +86,16 @@ class Veto:
         self.close()
 
     def _post(self, path: str, body: dict[str, Any]) -> httpx.Response:
-        try:
-            resp = self._http.post(path, json=body)
-        except httpx.TransportError as exc:
-            raise VetoUnavailable(f"cannot reach Veto: {exc}") from exc
+        for attempt in range(len(BACKOFF) + 1):
+            try:
+                resp = self._http.post(path, json=body)
+                break
+            except RETRYABLE as exc:
+                if attempt == len(BACKOFF):
+                    raise VetoUnavailable(f"cannot reach Veto: {exc}") from exc
+                self._sleep(BACKOFF[attempt])
+            except httpx.TransportError as exc:
+                raise VetoUnavailable(f"cannot reach Veto: {exc}") from exc
         if resp.status_code >= 500:
             raise VetoUnavailable(f"Veto answered {resp.status_code}")
         if resp.status_code >= 400:
