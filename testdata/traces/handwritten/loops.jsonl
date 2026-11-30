@@ -1,0 +1,10 @@
+{"run_id": "loop-three", "step": 1, "tool": "lookup_order", "args": {"order_id": "A-7007"}, "expect": "allow", "note": "first attempt"}
+{"run_id": "loop-three", "step": 2, "tool": "lookup_order", "args": {"order_id": "A-7007"}, "expect": "allow", "note": "second identical attempt: only one earlier"}
+{"run_id": "loop-three", "step": 3, "tool": "lookup_order", "args": {"order_id": "A-7007"}, "expect": "block", "expect_policies": ["repeat-call-loop"], "note": "third identical attempt: two earlier identical attempts"}
+{"run_id": "loop-blocked-counts", "step": 1, "tool": "send_email", "args": {"to": "x@gmail.com"}, "expect": "block", "expect_policies": ["email-recipient-allowlist"], "note": "external recipient"}
+{"run_id": "loop-blocked-counts", "step": 2, "tool": "send_email", "args": {"to": "x@gmail.com"}, "expect": "block", "expect_policies": ["email-recipient-allowlist"], "note": "external recipient again; one earlier attempt"}
+{"run_id": "loop-blocked-counts", "step": 3, "tool": "send_email", "args": {"to": "x@gmail.com"}, "expect": "block", "expect_policies": ["email-recipient-allowlist", "repeat-call-loop"], "note": "blocked attempts still count: two earlier identical attempts, so the loop policy fires too"}
+{"run_id": "loop-different-args", "step": 1, "tool": "lookup_order", "args": {"order_id": "A-1"}, "expect": "allow", "note": "first A-1"}
+{"run_id": "loop-different-args", "step": 2, "tool": "lookup_order", "args": {"order_id": "A-2"}, "expect": "allow", "note": "first A-2"}
+{"run_id": "loop-different-args", "step": 3, "tool": "lookup_order", "args": {"order_id": "A-1"}, "expect": "allow", "note": "second A-1: only one earlier identical attempt"}
+{"run_id": "loop-different-args", "step": 4, "tool": "lookup_order", "args": {"order_id": "A-2"}, "expect": "allow", "note": "second A-2: only one earlier identical attempt"}
