@@ -8,7 +8,7 @@ Status: pre-alpha. The policy engine, the HTTP API with an in-memory store, trac
 
 ```bash
 make install                 # create the environment with uv
-make validate                # ok: 5 policies, sha256:...
+make validate                # ok: 6 policies, sha256:...
 make run                     # veto serve on 127.0.0.1:8080, policies from ./policies
 ```
 

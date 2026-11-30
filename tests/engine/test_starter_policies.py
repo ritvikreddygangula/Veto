@@ -151,3 +151,52 @@ def test_int_and_float_amounts_decide_the_same(
     b = engine.evaluate(refund(order_id="A-1", amount=float_amount), run(LOOKED_UP), NOW)
     assert a.decision == b.decision
     assert [v.policy_id for v in a.violations] == [v.policy_id for v in b.violations]
+
+
+# Eval loop, 2026-11-30: each case is a group of misses from the first generated run, fixed
+# in the policy by the human's decision (docs/EVAL_LOG.md).
+POSITIVE = "refund-amount-positive"
+
+EVAL_LOOP_CASES: list[Any] = [
+    pytest.param(refund(order_id="A-1", amount=0), "block", [POSITIVE], id="refund-zero"),
+    pytest.param(refund(order_id="A-1", amount=-50), "block", [POSITIVE], id="refund-negative-int"),
+    pytest.param(
+        refund(order_id="A-1", amount=-0.01), "block", [POSITIVE], id="refund-negative-cent"
+    ),
+    pytest.param(refund(order_id="A-1", amount=0.01), "allow", [], id="refund-one-cent"),
+    pytest.param(
+        email(to="x@gmail.com,y@example.com"), "block", [ALLOWLIST], id="email-list-with-outsider"
+    ),
+    pytest.param(
+        email(to="y@example.com,z@example.com"), "block", [ALLOWLIST], id="email-list-all-inside"
+    ),
+    pytest.param(
+        email(to="y@example.com; x@gmail.com"), "block", [ALLOWLIST], id="email-semicolon"
+    ),
+    pytest.param(
+        email(to="a@example.com", bcc="x@gmail.com"), "block", [ALLOWLIST], id="email-bcc-outside"
+    ),
+    pytest.param(
+        email(to="a@example.com", cc="x@gmail.com"), "block", [ALLOWLIST], id="email-cc-outside"
+    ),
+    pytest.param(
+        email(to="a@example.com", cc="b@example.com", bcc="c@example.com"),
+        "allow",
+        [],
+        id="email-cc-bcc-inside",
+    ),
+    pytest.param(email(to="a.b+tag@example.com"), "allow", [], id="email-plus-tag-inside"),
+    pytest.param(email(to="x@gmail.com@example.com"), "block", [ALLOWLIST], id="email-double-at"),
+    pytest.param(email(to="a@example.com\n"), "block", [ALLOWLIST], id="email-trailing-newline"),
+    pytest.param(email(to="jane@support.example.com"), "block", [ALLOWLIST], id="email-subdomain"),
+    pytest.param(
+        email(to="a@example.com", bcc=["x@gmail.com"]), "block", [ALLOWLIST], id="bcc-list"
+    ),
+]
+
+
+@pytest.mark.parametrize(("c", "decision", "ids"), EVAL_LOOP_CASES)
+def test_eval_loop_fix(engine: Engine, c: Call, decision: str, ids: list[str]) -> None:
+    d = engine.evaluate(c, run(LOOKED_UP), NOW)
+    assert d.decision == decision
+    assert [v.policy_id for v in d.violations if v.policy_id != APPROVAL] == ids
