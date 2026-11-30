@@ -11,7 +11,7 @@
 
 **Tech Stack:** Python 3.12, cel-expr-python==0.1.4, pyyaml, hypothesis, pytest-benchmark, pytest, mypy (strict on `veto.policy` and `veto.engine`).
 
-**Spec:** `docs/Veto.md` sections 8, 8.1, 8.2, 10, 11, 13 (`validate`), 17, and Part 1. Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`.
+**Spec:** `docs/BUILD_SPEC.md` sections 8, 8.1, 8.2, 10, 11, 13 (`validate`), 17, and Part 1. Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`.
 
 ## Global Constraints
 

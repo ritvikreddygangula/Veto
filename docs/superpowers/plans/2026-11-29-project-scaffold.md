@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12 (uv-managed), hatchling, FastAPI, uvicorn, cel-expr-python==0.1.4, pytest, pytest-asyncio, httpx, ruff, mypy.
 
-**Spec:** `docs/Veto.md` (sections 5, 6, 7, 13, Part 0). Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`.
+**Spec:** `docs/BUILD_SPEC.md` (sections 5, 6, 7, 13, Part 0). Roadmap: `docs/superpowers/plans/2026-11-29-veto-roadmap.md`.
 
 ## Global Constraints
 

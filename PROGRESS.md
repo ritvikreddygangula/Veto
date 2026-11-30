@@ -6,7 +6,7 @@ Running record of what has been done, decided, and what comes next. Update it at
 
 If the chat is lost, start a new Claude Code session in this repo and say:
 
-> Read `PROGRESS.md`, then `docs/Veto.md` (the spec) and `docs/superpowers/plans/2026-11-29-veto-roadmap.md` (the process). Continue from "Next step".
+> Read `PROGRESS.md`, then `docs/BUILD_SPEC.md` (the spec) and `docs/superpowers/plans/2026-11-29-veto-roadmap.md` (the process). Continue from "Next step".
 
 Then check where the code actually is:
 
@@ -21,7 +21,7 @@ Key files:
 | File | What it is |
 |---|---|
 | `PROGRESS.md` | This file. Current state, decisions, and a log of what happened |
-| `docs/Veto.md` | The build spec: what to build and the acceptance criteria |
+| `docs/BUILD_SPEC.md` | The build spec: what to build and the acceptance criteria |
 | `docs/superpowers/plans/2026-11-29-veto-roadmap.md` | The process: branches, lanes, skills, summary format, your manual steps |
 | `docs/superpowers/plans/<date>-<topic>.md` | The detailed plan for each branch, written when that branch starts |
 | `docs/DECISIONS.md` | Design decisions with reasons (created on the first branch) |
@@ -30,10 +30,38 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 6 (eval loop) done on `feat/eval-loop`, waiting for you to push and merge.
-- **Current branch:** `feat/eval-loop`.
-- **Next step:** after you merge, cut `perf/benchmarks-packaging` from the updated `main` and start Part 7 per the roadmap.
-- **Blocked on:** you pushing and merging `feat/eval-loop`. Optional: record a real model cassette (see the log entry).
+- **Phase:** Part 7 (benchmarks and packaging) done on `perf/benchmarks-packaging`, waiting for you to push and merge, then do the release checklist below.
+- **Current branch:** `perf/benchmarks-packaging`.
+- **Next step:** after you merge, cut `test/mcp-e2e` from the updated `main` and start Part 8 per the roadmap.
+- **Blocked on:** you pushing and merging. The release steps are yours, and they can happen any time after the merge.
+
+## Release checklist (yours)
+
+`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. `veto-guard` was still free on PyPI on 2026-11-30.
+
+1. [ ] **PyPI pending publisher** (pypi.org, Publishing, with 2FA on). Fill in:
+   - Project name: `veto-guard`
+   - Owner: `ritvikreddygangula`
+   - Repository: `Veto`
+   - Workflow: `publish-sdk.yml`
+   - Environment: `pypi`
+
+   The name is not reserved until the first publish succeeds.
+2. [ ] **GitHub environment:** in the repo, go to Settings, then Environments, then New environment, and name it `pypi`. Under protection rules, add yourself as a Required reviewer, so every publish waits for your approval.
+3. [ ] **Merge** `perf/benchmarks-packaging`, so the workflow is on `main`.
+4. [ ] **Publish:**
+   ```bash
+   git checkout main && git pull
+   git tag veto-guard-v0.1.0 && git push origin veto-guard-v0.1.0
+   ```
+   Then approve the run in the Actions tab. The workflow fails if the tag doesn't match `sdk/python/pyproject.toml`'s version, if the SDK tests fail, or if the wheel contains anything besides `veto_guard`. Check the result with `pip install veto-guard`, or with `uv run --with veto-guard --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"`.
+5. [ ] **Tag the whole project:** `git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
+6. [ ] **Choose where to deploy, if anywhere.** The API has no authentication, so don't expose it publicly as it is. Options:
+   - Keep it local and Docker-only (recommended for now).
+   - Run it privately on a small VM behind a VPN or a reverse proxy with auth.
+   - Host the demo UI (Part 9) with a server bound to loopback on the same host.
+
+   Decide before Part 9.
 
 ## Branch status
 
@@ -45,8 +73,8 @@ Key files:
 | 3 | `feat/trace-replay` | done | yes | yes (PR #4) |
 | 4 | `feat/python-sdk` | done | yes | yes (PR #5) |
 | 5 | `feat/postgres-store` | done | yes | yes (PR #6) |
-| 6 | `feat/eval-loop` | done | no | no |
-| 7 | `perf/benchmarks-packaging` | not started | no | no |
+| 6 | `feat/eval-loop` | done | yes | yes (PR #7) |
+| 7 | `perf/benchmarks-packaging` | done | no | no |
 | 8 | `test/mcp-e2e` | not started | no | no |
 | 9 | `feat/demo-ui` | not started | no | no |
 
@@ -81,7 +109,7 @@ Only real measurements, with the command, date and hardware.
 
 ### 2026-11-29: Planning
 
-- Read the original spec (`docs/Veto.md`, Go version, 847 lines). Built the explainer page with a live simulator of the five starter policies.
+- Read the original spec (`docs/BUILD_SPEC.md`, Go version, 847 lines). Built the explainer page with a live simulator of the five starter policies.
 - Found a labeling bug in the spec: a refund of exactly 500.0 was listed as benign (allow), but the approval policy fires above 100.0. Fixed the label to `require_approval`, and the spec keeps a note about it.
 - Switched the whole project from Go to Python (D-008).
 - Checked that Google has an official CEL library for Python: `cel-expr-python` 0.1.4, released 2026-11-06, maintained by the CEL team and built on their C++ engine. Read its type stubs: it supports map and list types, timestamps and `datetime`, and compile-once evaluation. It has no evaluation timeout or cost limit, so the spec drops the 50 ms timeout and logs slow evaluations instead (D-009).
@@ -304,4 +332,39 @@ Only real measurements, with the command, date and hardware.
   - `brew install ollama && ollama pull qwen2.5:7b`
   - `make run`
   - `LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:7b uv run python sim/demo_agent.py --record sim/cassettes/ollama.jsonl`
+
+### 2026-11-30: Benchmarks and packaging (`perf/benchmarks-packaging`)
+
+- **Engine benchmarks:** `tests/bench` covers history 0, 10, 100 and 1000 against 1, 5 and 20 applicable policies, and asserts the decisions and how many policies applied. Profiling showed the conversion of history into CEL values was over 80% of a long run's check (D-019).
+- **The fix:** `cel.py` now does exact-type dispatch, passes plain JSON through without copying, and caches timestamps. Checks are 1.8x to 2.1x faster on runs with history (10.0 ms to 4.7 ms at 1000 entries), and the slowest case is 10.8 ms. A Hypothesis equivalence test pins the output to the old conversion, and replay still gives 0 mismatches.
+- **Load test:** `loadtest/check.js` and `run.sh` (k6, native or Docker). A run fails if any request or check fails.
+- **Measured, with k6 in Docker on the same laptop, so these are lower bounds:**
+
+  | Store | Comfortable at | Degrades at |
+  |---|---|---|
+  | Memory | 1,500 req/s (p99 4.4 ms) | between 1,500 and 3,000 |
+  | Postgres | 750 req/s (p99 4.5 ms) | 1,500 (p99 152 ms) |
+
+  No run had a failed request.
+- **Docker:** a multi-stage, non-root image of 337 MB, with policies baked in and clean SIGTERM handling. Covered by `tests/test_docker.py`.
+- **Docs:**
+  - `docs/BENCHMARKS.md`: every number has its command, commit and machine
+  - a user-facing `README.md`, verified by following it in a fresh clone
+  - the spec moved to `docs/BUILD_SPEC.md`
+  - the release checklist above
+- **Ran in parallel:** k6 and Docker as one agent in a worktree, while I built and profiled the benchmarks.
+- **Mistakes I made and caught:**
+  - Two copies of the load script ran at once, doubling the load. I discarded those numbers and re-ran with a lock and a port check.
+  - The spec rename landed inside the benchmarks commit.
+- **Review (opus):**
+  - It reproduced the medians within 3% and found no decision change from the fast path.
+  - **Fixed:** `run.sh` exited 0 when every request failed.
+  - **Corrected in the docs:** the warm-cache caveat (expect about 1.6x on a busy server), the fast path's in-process depth behavior, and the overstated wording about what the equivalence test covers.
+- **Deferred minors:**
+  - a deep hostile in-process value is re-scanned at each level
+  - `python:3.12-slim` is not pinned to a digest
+  - the healthcheck uses IPv4 only
+  - k6's `textSummary` is fetched from jslib.k6.io at runtime
+  - run.sh does not rewrite `[::1]`
+- **Verified:** `make lint typecheck` is clean. `make test-pg` gives 630 passed. `make replay` gives 0 mismatches. The quickstart works from a fresh clone.
 

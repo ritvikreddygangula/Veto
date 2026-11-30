@@ -135,6 +135,16 @@ Options: cache the converted values per call record; cap the total stored size p
 Chosen for now: observe. Building the policy input is timed and logged when it exceeds `--slow-eval-warn`, so the cost is visible.
 Reason: the spec says not to optimize before measuring. This is now measured, but fixing it changes the engine and store contract, which belongs with the benchmarks work. Cost: an unauthenticated client can slow every run by growing one run. Mitigations, in order: a conversion cache per call record, then a per-run size budget.
 Revisit when: benchmarks and packaging (Part 7). This is the first item there.
+Update (2026-11-30, benchmarks and packaging): measured, then fixed the biggest part.
+- **Where the time went:** profiling `evaluate` at 1000 history entries showed that converting history and attempts to CEL values took over 80% of a check. Evaluating the policies took 0.3 to 0.4 ms. Building the CEL activation itself was negligible.
+- **The fix**, in `veto/engine/cel.py`:
+  - plain JSON args and results are scanned and passed through instead of rebuilt
+  - values are dispatched on exact type before the slow ABC checks
+  - timestamps are cached per instant
+- **Result:** the median check is 1.8x to 2.1x faster for runs with 10 or more entries (`docs/BENCHMARKS.md`). A Hypothesis test pins the converted values equal to the original conversion for JSON-shaped input with datetimes, oversized ints and lone surrogates. Review also checked subclasses, tuples, non-dict mappings, non-str keys and self-referential containers by hand, and found no difference. Two behaviors differ, and only for in-process engine callers, because the API, the SDK and replay cap nesting at 64:
+  - Nesting of about 1,000 levels now converts instead of failing closed.
+  - A deep hostile value is re-scanned at each level, and was measured at 23x slower than before for one contrived 62-level value.
+- **Still true:** cost grows linearly with the run, at about 5 µs per entry, and a long run still holds the event loop for its whole check. The next steps, unchanged, are a conversion cache per stored call record, then a per-run size budget.
 
 ## D-020: The SDK's fail modes and what counts as "unavailable"   (2026-11-29, Python SDK)
 Context: section 15 says `fail_mode="open"` runs the tool when Veto is unreachable or times out, and is silent on server errors and refusals.

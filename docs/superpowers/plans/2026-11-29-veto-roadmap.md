@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement each Part, with superpowers:dispatching-parallel-agents only where this roadmap marks lanes as parallel. This file is the roadmap. Each Part gets its own detailed task-by-task plan, written as the first commit of that Part's branch. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build Veto (spec: `docs/Veto.md`) in ten sequential Parts, one branch each, ending with a real MCP end-to-end test and a demo UI.
+**Goal:** Build Veto (spec: `docs/BUILD_SPEC.md`) in ten sequential Parts, one branch each, ending with a real MCP end-to-end test and a demo UI.
 
 **Architecture:** One Python service (FastAPI, single asyncio process) with a pure CEL policy engine (`cel-expr-python`), memory then Postgres stores, a `veto test` trace replayer, a `veto-guard` SDK, a guarded MCP server, and a demo web UI that talks to Veto through server-side routes.
 
 **Tech Stack:** Python 3.12, FastAPI, pydantic v2, cel-expr-python==0.1.4, psycopg 3, pytest, hypothesis, httpx, uv, ruff, mypy, Docker, k6, official `mcp` SDK, and a web stack chosen by the `awwwards` skill in Part 9.
 
-**Spec:** `docs/Veto.md`. The spec decides what to build. This roadmap decides the order and the process. If they disagree, the spec wins and the roadmap gets fixed.
+**Spec:** `docs/BUILD_SPEC.md`. The spec decides what to build. This roadmap decides the order and the process. If they disagree, the spec wins and the roadmap gets fixed.
 
 ## Global Constraints
 

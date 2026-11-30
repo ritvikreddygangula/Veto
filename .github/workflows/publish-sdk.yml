@@ -1,0 +1,61 @@
+# Publish veto-guard to PyPI with Trusted Publishing: no API token exists anywhere.
+# Release: bump version in sdk/python/pyproject.toml, merge, then
+#   git tag veto-guard-v<version> && git push origin veto-guard-v<version>
+# and approve the run in the Actions tab (the `pypi` environment requires a reviewer).
+name: publish-sdk
+
+on:
+  push:
+    tags: ["veto-guard-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Tag must match the package version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('sdk/python/pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF_NAME" != "veto-guard-v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match sdk/python version $version" >&2
+            exit 1
+          fi
+      - name: Test the SDK
+        run: make install && make sdk-test
+      - name: Build
+        run: uv build sdk/python --out-dir dist
+      - name: Wheel holds only veto_guard
+        run: |
+          python3 - <<'PY'
+          import glob, zipfile
+          (wheel,) = glob.glob("dist/*.whl")
+          names = zipfile.ZipFile(wheel).namelist()
+          stray = [n for n in names if not n.startswith(("veto_guard/", "veto_guard-"))]
+          assert not stray, stray
+          print(wheel, len(names), "files")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/veto-guard/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
