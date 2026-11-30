@@ -34,9 +34,9 @@ def _free_port() -> int:
 def _start_server() -> tuple[subprocess.Popen[bytes], str]:
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
+    cmd = [sys.executable, "-m", "veto.cli", "serve", "--addr", f"127.0.0.1:{port}"]
     proc = subprocess.Popen(
-        [sys.executable, "-m", "veto.cli", "serve", "--addr", f"127.0.0.1:{port}"]
-        + ["--policies", str(REPO / "policies")],
+        [*cmd, "--policies", str(REPO / "policies")],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

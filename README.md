@@ -31,17 +31,18 @@ make walkthrough             # lookup, report the result, refund allowed, fresh 
 ```python
 from veto_guard import Veto, VetoBlocked, ApprovalRequired
 
-veto = Veto("http://127.0.0.1:8080", agent_id="support-bot")   # fail_mode="closed" by default
+veto = Veto("http://127.0.0.1:8080", agent_id="support-bot")  # fail_mode="closed" by default
 run = veto.start_run()
 
-@run.guard                       # checked before it runs, reported after
-def issue_refund(order_id: str, amount: float) -> dict:
-    ...
+
+@run.guard  # checked before it runs, reported after
+def issue_refund(order_id: str, amount: float) -> dict: ...
+
 
 try:
     issue_refund("A-1001", 42.5)
 except (VetoBlocked, ApprovalRequired) as exc:
-    tool_error = str(exc)        # readable reasons, ready to hand back to the model
+    tool_error = str(exc)  # readable reasons, ready to hand back to the model
 ```
 
 With `make run` going, `uv run python examples/support_agent.py` plays one run that is allowed, needs approval and gets blocked:
