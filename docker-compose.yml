@@ -1,0 +1,22 @@
+# Local Postgres for Veto. Dev only: the password is a fixed local default, not a secret.
+# make db-up / make db-down
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: veto
+      POSTGRES_PASSWORD: veto
+      POSTGRES_DB: veto
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - veto-pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veto -d veto"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  veto-pgdata:
