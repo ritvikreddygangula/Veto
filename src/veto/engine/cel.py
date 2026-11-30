@@ -100,7 +100,11 @@ def _escape(text: str) -> str:
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-_FAST_PATH_MAX_DEPTH = 100  # deeper input takes the recursive path, which fails closed
+# Deeper input takes the recursive path. Each level of that path re-scans its children with
+# a fresh depth budget, so nesting up to about 1,000 levels now converts where it used to hit
+# RecursionError; far deeper input still fails closed. The API, the SDK and replay refuse
+# nesting over 64 (veto.jsonsafe), so this only differs for in-process engine callers.
+_FAST_PATH_MAX_DEPTH = 100
 
 
 def _plain(value: Any, widen_ints: bool) -> bool:

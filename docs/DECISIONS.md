@@ -141,7 +141,9 @@ Update (2026-11-30, benchmarks and packaging): measured, then fixed the biggest 
   - plain JSON args and results are scanned and passed through instead of rebuilt
   - values are dispatched on exact type before the slow ABC checks
   - timestamps are cached per instant
-- **Result:** the median check is 1.8x to 2.1x faster for runs with 10 or more entries (`docs/BENCHMARKS.md`). A Hypothesis test pins the converted values equal to the original conversion for any input.
+- **Result:** the median check is 1.8x to 2.1x faster for runs with 10 or more entries (`docs/BENCHMARKS.md`). A Hypothesis test pins the converted values equal to the original conversion for JSON-shaped input with datetimes, oversized ints and lone surrogates. Review also checked subclasses, tuples, non-dict mappings, non-str keys and self-referential containers by hand, and found no difference. Two behaviors differ, and only for in-process engine callers, because the API, the SDK and replay cap nesting at 64:
+  - Nesting of about 1,000 levels now converts instead of failing closed.
+  - A deep hostile value is re-scanned at each level, and was measured at 23x slower than before for one contrived 62-level value.
 - **Still true:** cost grows linearly with the run, at about 5 µs per entry, and a long run still holds the event loop for its whole check. The next steps, unchanged, are a conversion cache per stored call record, then a per-run size budget.
 
 ## D-020: The SDK's fail modes and what counts as "unavailable"   (2026-11-29, Python SDK)

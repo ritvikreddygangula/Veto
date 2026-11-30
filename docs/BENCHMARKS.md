@@ -30,6 +30,7 @@ Every number here was produced by the command next to it. Nothing is a target. R
 How to read it:
 - **Cost grows with run length, not with policy count.** Going from 1 to 20 policies adds about 25 µs. Each history entry adds about 5 µs, down from about 10 µs before.
 - **Where the time goes:** profiling the 1000-entry case showed the cost is building the policy input. Python converts history and attempts into CEL values, and that conversion was over 80% of the time before the fix. Evaluating the policies themselves takes 0.3 to 0.4 ms.
+- **Warm timestamp cache:** the benchmark reuses one run, so every timestamp hits the conversion's cache (8,192 instants). A server holding more distinct history instants than that, across all runs, misses the cache. With the cache cleared before every call, the 1000/5 case took 6.34 ms against 5.48 ms warm (review probe, same machine), so expect about 1.6x, not 1.9x, on a server with that many instants.
 - **D-009 (no evaluation timeout):** the slowest single evaluation in the whole after-matrix was 10.8 ms, at history 1000 with 20 policies. CEL's fixed iteration budget bounds a single expression. What a timeout would need to guard is run length, so D-019's per-run budget is the right fix, not a timeout.
 
 ## 2. End to end: `veto serve` under load
