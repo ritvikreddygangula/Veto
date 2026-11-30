@@ -27,12 +27,9 @@ async def make_store(request: pytest.FixtureRequest) -> AsyncIterator[StoreFacto
     url = os.environ.get("VETO_TEST_DATABASE_URL")
     if not url:
         pytest.skip("VETO_TEST_DATABASE_URL not set")
-    try:
-        from veto.state.postgres import PostgresStore
-    except ImportError:
-        pytest.skip("veto.state.postgres not available yet")
-
     import psycopg
+
+    from veto.state.postgres import PostgresStore
 
     created: list[Any] = []
 
