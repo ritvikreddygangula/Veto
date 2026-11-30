@@ -50,6 +50,7 @@ class PostgresStore:
         max_size: int = 10,
         open_timeout: float = 10.0,
         connect_timeout: int = 5,
+        application_name: str = "veto",
     ) -> None:
         self._clock = clock
         self._open_timeout = open_timeout
@@ -59,7 +60,10 @@ class PostgresStore:
             max_size=max_size,
             open=False,
             timeout=5.0,  # how long a request waits for a free connection
-            kwargs={"connect_timeout": connect_timeout},
+            # A database restart kills idle connections; check each one before handing it
+            # out so the first request afterwards reconnects instead of failing.
+            check=AsyncConnectionPool.check_connection,
+            kwargs={"connect_timeout": connect_timeout, "application_name": application_name},
         )
         self._migrated = False
 
