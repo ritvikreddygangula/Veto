@@ -27,6 +27,9 @@ def make_guard(run: Run, tool: str | None) -> GuardDecorator:
     def decorate[**P, R](fn: Callable[P, R], /) -> Callable[P, R]:
         if inspect.iscoroutinefunction(fn) or inspect.isasyncgenfunction(fn):
             raise TypeError("veto-guard is sync only; cannot guard an async function")
+        if inspect.isgeneratorfunction(fn):
+            # The body would run after the report, so failures during iteration go unseen.
+            raise TypeError("cannot guard a generator function; return a list instead")
         name = tool if tool is not None else getattr(fn, "__name__", "")
         if not TOOL_NAME.fullmatch(name):
             raise ValueError(

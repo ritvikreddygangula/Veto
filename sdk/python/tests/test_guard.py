@@ -290,3 +290,48 @@ def test_invalid_tool_names_are_refused_at_decoration(make_veto: MakeVeto, name:
 def test_lambda_without_tool_name_is_refused(make_veto: MakeVeto) -> None:
     with pytest.raises(ValueError, match="tool name"):
         make_veto().run("r").guard(lambda: None)
+
+
+def test_generator_functions_are_refused_at_decoration(make_veto: MakeVeto) -> None:
+    def tool() -> Any:
+        yield 1
+
+    with pytest.raises(TypeError, match="generator"):
+        make_veto().run("r").guard(tool)
+
+
+@pytest.mark.parametrize("bad", ["\ud800", "a\x00b", float("nan"), 2**70])
+def test_manual_check_refuses_unsafe_args_with_a_veto_error(
+    server: FakeServer, make_veto: MakeVeto, bad: Any
+) -> None:
+    with pytest.raises(VetoRequestError, match="invalid_args"):
+        make_veto().run("r").check("t", {"x": bad})
+    assert server.requests == []
+
+
+def test_guarded_surrogate_arg_raises_veto_error_not_unicode_error(
+    server: FakeServer, make_veto: MakeVeto
+) -> None:
+    run = make_veto().run("r")
+
+    @run.guard
+    def tool(x: str) -> None: ...
+
+    with pytest.raises(VetoRequestError):
+        tool("\ud800")
+    assert server.requests == []
+
+
+def test_result_the_server_would_refuse_still_reports_succeeded(
+    server: FakeServer, make_veto: MakeVeto
+) -> None:
+    run = make_veto().run("r")
+
+    @run.guard
+    def tool() -> str:
+        return "x" * 2_000_000
+
+    assert len(tool()) == 2_000_000
+    body = _report_body(server)
+    assert body["status"] == "succeeded"
+    assert len(body["result"]["value"]) <= 4100
