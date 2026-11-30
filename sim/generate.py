@@ -297,7 +297,8 @@ def _boundary_runs() -> list[_Run]:
         "jane@support.example.com",
         "Subdomain check",
         "block",
-        'policy as written: endsWith("@example.com") is false for a subdomain',
+        "only the exact @example.com domain is internal; subdomains stay blocked"
+        " (decided 2026-11-30)",
     )
     runs.append(run)
     return runs

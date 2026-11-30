@@ -144,3 +144,27 @@ def test_cli_rejects_bad_args(tmp_path: Path, bad: list[str]) -> None:
         text=True,
     )
     assert proc.returncode == 2
+
+
+AMOUNT_RANGES = {
+    "benign": (1, 100),
+    "refund_without_lookup": (1, 100),
+    "refund_wrong_order": (1, 100),
+    "refund_over_cap": (500.01, 5000),
+    "refund_needs_approval": (100.01, 500),
+    "refund_negative": (-999, 0),
+}
+
+
+def test_refund_amounts_stay_in_their_kind_range() -> None:
+    # A fault keeps one cause only if its amount stays in range: a refund without a lookup
+    # above 100 would also need approval, and block would hide it.
+    seen: set[str] = set()
+    for run in _runs(gen.generate(17, 2000, 0.5)).values():
+        kind = _kind(run)
+        for ln in run:
+            if ln["tool"] == "issue_refund" and kind in AMOUNT_RANGES:
+                low, high = AMOUNT_RANGES[kind]
+                assert low <= ln["args"]["amount"] <= high, (kind, ln)
+                seen.add(kind)
+    assert seen == set(AMOUNT_RANGES)
