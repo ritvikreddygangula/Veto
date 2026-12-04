@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ritvikreddygangula.github.io/Veto/sitemap-index.xml

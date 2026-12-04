@@ -1,0 +1,13 @@
+---
+// One call and where it ended up. The word is drawn twice, clipped at the line, so it can change
+// color as it crosses. Screen readers get one plain sentence instead.
+import { answerWord, type Decision } from '../site';
+interface Props { word: string; decision: Decision; reason?: string }
+const { word, decision, reason = '' } = Astro.props;
+---
+<li class="lane" data-decision={decision}>
+  <span class="sr">{word}: {answerWord[decision]}{reason && `, ${reason}`}.</span>
+  <span class="lane__why" aria-hidden="true">{answerWord[decision]}{reason && <small>{reason}</small>}</span>
+  <span class="lane__side lane__side--agent" aria-hidden="true"><b>{word}</b></span>
+  <span class="lane__side lane__side--world" aria-hidden="true"><b>{word}</b></span>
+</li>

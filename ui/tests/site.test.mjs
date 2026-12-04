@@ -1,0 +1,155 @@
+// The built site in a real browser, served the way GitHub Pages serves it: under /Veto/, with
+// 404.html for anything missing. Run `npm run build` first.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, normalize } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const veto = JSON.parse(await readFile(new URL('../src/generated/veto.json', import.meta.url), 'utf8'));
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.xml': 'application/xml', '.txt': 'text/plain' };
+const WORD = { allow: 'Allowed', block: 'Blocked', require_approval: 'Needs a person' };
+
+let server, browser, origin;
+
+before(async () => {
+  server = createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, 'http://x');
+    const inside = pathname.startsWith('/Veto/') ? normalize(pathname.slice(6)) : '..';
+    try {
+      if (inside.startsWith('..')) throw new Error('outside the site');
+      const file = join(dist, inside === '.' || inside.endsWith('/') ? join(inside, 'index.html') : inside);
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/html' }).end(await readFile(join(dist, '404.html')));
+    }
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+async function open(path = '/Veto/', options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('request', (r) => new URL(r.url()).origin !== origin && problems.push(`request to ${r.url()}`));
+  page.on('response', (r) => r.status() >= 400 && r.request().resourceType() !== 'document' && problems.push(`${r.status()} ${r.url()}`));
+  await page.goto(origin + path);
+  return { page, problems, close: () => context.close() };
+}
+
+test('the demo gives the answers the engine gave', async () => {
+  const { page, problems, close } = await open();
+  const ids = veto.calls.map((c) => c.id);
+  const clicks = ['refund-40', 'lookup', 'refund-40', 'refund-250', 'refund-900', 'email-stranger', 'email-buyer', 'email-customer', 'lookup', 'lookup', 'refund-40', 'refund-40'].filter((c) => ids.includes(c));
+  const counts = ids.map(() => 0);
+  const seen = new Set();
+  for (const id of clicks) {
+    const c = ids.indexOf(id);
+    const want = veto.demo.answers[veto.demo.states[counts.join('')][c]];
+    counts[c] = Math.min(counts[c] + 1, 2);
+    await page.click(`[data-call="${id}"]`);
+    const lane = page.locator('[data-run] .lane').last();
+    assert.equal(await lane.getAttribute('data-decision'), want.decision, id);
+    assert.equal(await page.textContent('.answer__word'), WORD[want.decision]);
+    for (const p of want.policies) {
+      const { message } = veto.policies.find((q) => q.id === p);
+      assert.ok((await page.textContent('.answer__why')).includes(message), message);
+    }
+    // Where the word is has to say the same thing.
+    const at = await lane.evaluate((el) => {
+      const box = el.querySelector('b').getBoundingClientRect();
+      const row = el.getBoundingClientRect();
+      const line = row.left + (row.width * parseFloat(getComputedStyle(el).getPropertyValue('--x'))) / 100;
+      return box.right <= line ? 'block' : box.left >= line ? 'allow' : 'require_approval';
+    });
+    assert.equal(at, want.decision, `${id} is drawn on the wrong side of the line`);
+    seen.add(want.decision);
+  }
+  assert.equal(seen.size, 3);
+  await page.click('[data-again]');
+  assert.equal(await page.locator('[data-run] .lane').count(), 0);
+  await page.click('[data-call="refund-40"]');
+  assert.equal(await page.textContent('.answer__word'), 'Blocked');
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test('the demo works from the keyboard', async () => {
+  const { page, close } = await open();
+  await page.focus('[data-call="lookup"]');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.textContent('.answer__word'), 'Allowed');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.call), 'lookup');
+  await close();
+});
+
+test('each rule shows its own source', async () => {
+  const { page, close } = await open();
+  for (const { id } of veto.policies) {
+    await page.click(`[data-rule="${id}"]`);
+    const shown = await page.locator('[data-source]:visible').allTextContents();
+    assert.equal(shown.length, 1);
+    assert.ok(shown[0].includes(`id: ${id}`) && shown[0].includes('violation:'));
+  }
+  await close();
+});
+
+test('everything is there without JavaScript', async () => {
+  const { page, close } = await open('/Veto/', { javaScriptEnabled: false });
+  assert.equal(await page.locator('[data-run] .lane').count(), 3);
+  assert.equal(await page.locator('.lanes--hero b').first().isVisible(), true);
+  for (const heading of ['Now you be the agent', 'What it can do', 'Rules you can read', 'We tried to get past it']) {
+    assert.equal(await page.getByRole('heading', { name: heading }).isVisible(), true, heading);
+  }
+  await close();
+});
+
+test('nothing runs off the page at any width, and every word stays readable', async () => {
+  for (const width of [360, 390, 600, 800, 801, 1024, 1280, 1920]) {
+    const { page, close } = await open('/Veto/', { viewport: { width, height: 800 } });
+    for (const { id } of veto.calls) await page.click(`[data-call="${id}"]`);
+    const { overflow, wide, cut } = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      wide: [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`).slice(0, 8),
+      cut: [...document.querySelectorAll('.lane b')].filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.left < 0 || r.right > innerWidth;
+      }).map((b) => b.textContent),
+    }));
+    assert.ok(overflow <= 0, `${width}px scrolls sideways by ${overflow}: ${wide.join(', ')}`);
+    assert.deepEqual(cut, [], `cut off at ${width}px`);
+    await page.goto(`${origin}/Veto/start/`);
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `setup page at ${width}px`);
+    await close();
+  }
+});
+
+test('every link inside the site leads somewhere, and a missing page says so', async () => {
+  const { page, close } = await open();
+  for (const from of ['/Veto/', '/Veto/start/', '/Veto/no/such/page/']) {
+    const response = await page.goto(origin + from);
+    assert.equal(response.status(), from.includes('no/such') ? 404 : 200);
+    const hrefs = await page.$$eval('a[href], link[href]', (as) => as.map((a) => a.href));
+    for (const href of new Set(hrefs)) {
+      const url = new URL(href);
+      if (url.origin !== origin || url.pathname.includes('no/such')) continue; // the skip link
+      const target = await page.request.get(url.origin + url.pathname);
+      assert.equal(target.status(), 200, `${from} links to ${url.pathname}`);
+      if (url.hash) assert.ok((await target.text()).includes(`id="${url.hash.slice(1)}"`), href);
+    }
+  }
+  assert.equal(await page.textContent('h1'), 'This one didn’t get through.');
+  await close();
+});

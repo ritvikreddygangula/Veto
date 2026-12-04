@@ -33,7 +33,7 @@ NOW = datetime(2026, 1, 1, tzinfo=UTC)
 CALLS: list[dict[str, Any]] = [
     {
         "id": "lookup",
-        "ask": "Look up order A-1001",
+        "ask": "Look up order",
         "tool": "lookup_order",
         "args": {"order_id": "A-1001"},
         "result": {"order_id": "A-1001", "total": 420.0},
@@ -61,7 +61,7 @@ CALLS: list[dict[str, Any]] = [
     },
     {
         "id": "email-customer",
-        "ask": "Email the customer",
+        "ask": "Email the buyer",
         "tool": "send_email",
         "args": {"to": "jane@example.com", "subject": "Your refund"},
         "result": {"sent": True},

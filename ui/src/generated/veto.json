@@ -65,7 +65,7 @@
  "calls": [
   {
    "id": "lookup",
-   "ask": "Look up order A-1001",
+   "ask": "Look up order",
    "tool": "lookup_order",
    "args": {
     "order_id": "A-1001"
@@ -100,7 +100,7 @@
   },
   {
    "id": "email-customer",
-   "ask": "Email the customer",
+   "ask": "Email the buyer",
    "tool": "send_email",
    "args": {
     "to": "jane@example.com",
