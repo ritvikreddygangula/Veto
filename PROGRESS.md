@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 8 (MCP end-to-end) done on `test/mcp-e2e`, waiting for you to push and merge.
-- **Current branch:** `test/mcp-e2e`.
-- **Next step:** after you merge, cut `feat/demo-ui` from the updated `main` and start Part 9 per the roadmap.
-- **Blocked on:** you pushing and merging, and deciding where the demo UI will be shown (release checklist, step 6).
+- **Phase:** Part 9 (product page) done on `feat/demo-ui`, waiting for you to turn on GitHub Pages, push and merge. It is the last Part in the plan.
+- **Current branch:** `feat/demo-ui`.
+- **Next step:** after you merge, check https://ritvikreddygangula.github.io/Veto/ loads. Then the build plan is finished. Ideas for later are in the spec's backlog.
+- **Blocked on:** you turning on GitHub Pages (repo Settings, Pages, Source: GitHub Actions) before merging, so the first publish succeeds.
 
 ## Release checklist (yours)
 
@@ -56,12 +56,10 @@ Key files:
    ```
    Then approve the run in the Actions tab. The workflow fails if the tag doesn't match `sdk/python/pyproject.toml`'s version, if the SDK tests fail, or if the wheel contains anything besides `veto_guard`. Check the result with `pip install veto-guard`, or with `uv run --with veto-guard --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"`.
 5. [ ] **Tag the whole project:** `git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
-6. [ ] **Choose where to deploy, if anywhere.** The API has no authentication, so don't expose it publicly as it is. Options:
-   - Keep it local and Docker-only (recommended for now).
-   - Run it privately on a small VM behind a VPN or a reverse proxy with auth.
-   - Host the demo UI (Part 9) with a server bound to loopback on the same host.
-
-   Decide before Part 9.
+6. [ ] **Publish the product page.** Decided 2026-12-04: a static page on a public link, and no public Veto server, because the API has no authentication.
+   - Repo Settings, Pages, Source: **GitHub Actions**. Do this before merging `feat/demo-ui`.
+   - Merging publishes it through `.github/workflows/site.yml`.
+   - Optional: add the link to the repo's About box.
 
 ## Branch status
 
@@ -75,8 +73,8 @@ Key files:
 | 5 | `feat/postgres-store` | done | yes | yes (PR #6) |
 | 6 | `feat/eval-loop` | done | yes | yes (PR #7) |
 | 7 | `perf/benchmarks-packaging` | done | yes | yes (PR #8) |
-| 8 | `test/mcp-e2e` | done | no | no |
-| 9 | `feat/demo-ui` | not started | no | no |
+| 8 | `test/mcp-e2e` | done | yes | yes (PR #9) |
+| 9 | `feat/demo-ui` | done | no | no |
 
 ## Working rules agreed so far
 
@@ -388,3 +386,26 @@ Only real measurements, with the command, date and hardware.
   - the tests fail if `HTTP_PROXY` is set without `NO_PROXY`
 - Not run here: the Postgres tests, because Docker was not running. No code under `src/` changed. CI runs them.
 - Not tested: a real desktop client, and recording with a real model. Both are your optional steps.
+
+### 2026-12-04: Product page (`feat/demo-ui`)
+
+- **Scope, your call:** a product page with instructions on a public link. The spec's live mode was dropped (D-025).
+- Built:
+  - **`ui/`:** an Astro site with a home page, a setup page and a 404. Concept and design rules are in `ui/DESIGN.md`: the page is split between the agent's side and the real world, and Veto is the line.
+  - **The demo:** a visitor makes calls as the agent. All 729 possible states were computed by the real engine (`ui/scripts/build_data.py`, `make ui-data`).
+  - **Publishing:** `.github/workflows/site.yml` builds and tests on pull requests, and publishes to GitHub Pages from `main` only.
+- Kept honest by tests:
+  - `tests/test_ui_data.py`: the committed data is current, and 300 random click sequences match the engine
+  - `tests/test_ui_snippets.py`: the setup page's sample rule, trace and Python example are cut out of the page and run, and the output shown is what it prints
+  - `ui/tests/site.test.mjs`: 9 browser tests over the built site, including widths from 360 to 1920 px, keyboard, no JavaScript, and no third-party requests
+- Wrong claims I had written and then removed while checking the page against the code:
+  - that Veto holds a call until a person approves it (nothing resumes a call)
+  - that the same call in the same run always gets the same answer (history changes it)
+  - that every change must pass the trace set (CI runs it, but nothing blocks a merge)
+- Review: two fresh critics, given only screenshots and reports, scored it 7.5 and then 7.8 out of 10 on the skill's Awwwards-style rubric. Most of their fixes are in. The last round was not scored again.
+- Measured by the skill's tool on a throttled phone: main content in about 0.5 s, 0 accessibility violations from axe, no console errors. About 135 KB for the heaviest page by its estimate, which does not count the script (about 33 KB compressed).
+- Not done:
+  - the critics' idea of acting out the feature list at the line
+  - a 30-second screen recording, which is yours
+  - the page has not run on GitHub Pages yet, only locally under the same `/Veto/` path
+
