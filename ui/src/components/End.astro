@@ -1,0 +1,22 @@
+---
+import { links, path } from '../site';
+import Split from './Split.astro';
+interface Props { from: number; next: { label: string; href: string } }
+const { from, next } = Astro.props;
+---
+<footer>
+  <Split x={76} from={from} class="end" label="Veto">
+    <div slot="agent">
+      <p class="end__word" aria-hidden="true">Veto</p>
+      <div class="end__row">
+        <p>Latin for “I forbid”. A Roman tribune could use it to stop an official’s act.</p>
+        <a class="button" href={path(next.href)}><span>{next.label}</span></a>
+        <ul>
+          <li><a class="link" href={links.github}>GitHub</a></li>
+          <li><a class="link" href={links.pypi}>PyPI</a></li>
+          <li>Free and open source, MIT license</li>
+        </ul>
+      </div>
+    </div>
+  </Split>
+</footer>

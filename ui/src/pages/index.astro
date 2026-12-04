@@ -1,7 +1,9 @@
 ---
 import starter from '../../../policies/starter.yaml?raw';
 import Copy from '../components/Copy.astro';
+import End from '../components/End.astro';
 import Lane from '../components/Lane.astro';
+import Lines from '../components/Lines.astro';
 import Split from '../components/Split.astro';
 import Base from '../layouts/Base.astro';
 import { answerWord, links, path, play, reasonFor, veto } from '../site';
@@ -14,8 +16,8 @@ const can = [
   ['Read the whole run', 'A rule can look back: refund only an order that was looked up first, stop the third identical call.'],
   ['Say “ask a person”', 'Some calls are neither fine nor forbidden. Veto stops them and tells your app that a person has to decide. The approval step is yours to build.'],
   ['Tell the agent why', 'A refused call comes back with the reason in words, so the model can fix its next step.'],
-  ['Give the same answer every time', 'No model sits in the decision. The same call in the same run always gets the same answer.'],
-  ['Stay closed when something breaks', 'If a rule errors or the server is down, the tool does not run. You can choose otherwise.'],
+  ['Decide by rule, not by guess', 'No AI model makes the decision. A rule looks at the call, the run so far and the clock, and nothing else.'],
+  ['Stay closed when something breaks', 'If a blocking rule hits an error, or the server can’t be reached, the tool does not run. You can choose otherwise.'],
   ['Guard MCP tools', 'MCP is how many AI apps connect to their tools. Veto can stand in front of those too, and a demo server is included.'],
   ['Remember across restarts', 'Keep runs in memory, or in Postgres so several servers can share them.'],
 ];
@@ -35,6 +37,7 @@ const plain: Record<string, string> = {
 // Easiest to read first. The order on the page only; Veto reports rules in file order.
 const order = ['refund-amount-cap', 'refund-amount-positive', 'refund-large-needs-approval', 'repeat-call-loop', 'refund-requires-order-lookup', 'email-recipient-allowlist'];
 const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+const guard = '@run.guard\ndef issue_refund(order_id: str, amount: float): ...';
 const r = veto.results;
 const n = (v: number) => v.toLocaleString('en-US');
 ---
@@ -62,7 +65,7 @@ const n = (v: number) => v.toLocaleString('en-US');
   <Split x={50} from={58} id="try" class="try" label="Try it">
     <Fragment slot="agent">
       <h2>Now you be the agent</h2>
-      <p>Make a few calls. Try a refund before you look up the order, then after. Veto remembers everything in a run, which is one conversation or task.</p>
+      <p>Make a few calls. Try a refund before you look up the order, then after. Veto remembers every call in a run, which is one conversation or task.</p>
       <div class="calls" data-calls>
         {veto.calls.map((c) => (
           <button type="button" class="call" data-call={c.id} disabled>
@@ -74,6 +77,7 @@ const n = (v: number) => v.toLocaleString('en-US');
       <noscript><p>The buttons need JavaScript. Below is a finished run.</p></noscript>
     </Fragment>
     <div slot="world" class="answer" data-answer aria-live="polite">
+      <p class="answer__tag">An example run, until you make a call</p>
       <p class="answer__word">{answerWord[last.decision]}</p>
       <p class="answer__why">The same refund was blocked a moment earlier. Then the order was looked up.</p>
       <code class="answer__call">{last.call.tool}({Object.entries(last.call.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})</code>
@@ -96,8 +100,10 @@ const n = (v: number) => v.toLocaleString('en-US');
     <div slot="agent" class="rules__source">
       <p id="rules-source-label">The rule, exactly as Veto reads it</p>
       {rules.map((p, i) => (
-        <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><code>{sources[p.id].split('\n').map((line) => <span style={`--in:${line.search(/\S/)}`}>{line.trimStart() + '\n'}</span>)}</code></pre>
+        <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><Lines text={sources[p.id]} /></pre>
       ))}
+      <p>And the one line that puts Veto in front of your tool</p>
+      <pre class="rules__guard" tabindex="0" aria-label="Python"><Lines text={guard} /></pre>
     </div>
     <div slot="world">
       <h2>Rules you can read</h2>
@@ -113,8 +119,8 @@ const n = (v: number) => v.toLocaleString('en-US');
   <Split x={40} from={60} id="proof" class="proof">
     <div slot="agent">
       <h2>We tried to get past it</h2>
-      <p>We made {r.before.calls} test calls, each labeled with the answer it should get. On the first full run, {r.before.missed} unsafe calls got across: negative refunds, and emails with an outsider hidden in a list or in bcc.</p>
-      <p>We fixed the rules, ran it again, and have added {r.calls - r.before.calls} calls since. Every change to Veto now has to pass all {r.calls}.</p>
+      <p>We made {r.before.calls} test calls, each labeled with the answer it should get. On the first full run, {r.before.missed} unsafe calls got across: refunds of zero or less, and emails with an outsider hidden in a list or in bcc.</p>
+      <p>We fixed the rules, ran it again, and have added {r.calls - r.before.calls} calls since. Every change pushed to Veto is now tested against all {r.calls}.</p>
       <p class="proof__caveat">We chose these test calls ourselves. They show the rules catch what we thought of, not everything. <a class="inline" href={links.evals}>Read the full test log</a></p>
     </div>
     <div slot="world" class="proof__numbers">
@@ -122,27 +128,11 @@ const n = (v: number) => v.toLocaleString('en-US');
       <p><b>{r.mismatches}</b><span>wrong answers in {r.calls} calls today</span></p>
     </div>
     <div class="proof__speed">
-      <p>Deciding a call takes about {Math.round(r.engine_us_fresh)} millionths of a second in a new run, and {r.engine_ms_1000.toFixed(1)} ms after 1,000 earlier calls.</p>
-      <p>One server on a laptop handled {n(r.load_rps)} requests a second, with 99% of checks answered in {r.load_p99_ms} ms or less. <a class="inline" href={links.benchmarks}>See how we measured</a></p>
+      <p>It is quick, too. One server on a laptop, keeping runs in memory, handled {n(r.load_rps)} requests a second and answered 99% of checks in {r.load_p99_ms} ms or less. <a class="inline" href={links.benchmarks}>See how we measured</a></p>
     </div>
   </Split>
 
-  <footer slot="after">
-    <Split x={76} from={40} class="end" label="Veto">
-      <div slot="agent">
-        <p class="end__word" aria-hidden="true">Veto</p>
-        <div class="end__row">
-          <p>Latin for “I forbid”. A Roman tribune could stop an official’s act by saying it in time.</p>
-          <a class="button" href={path('start/')}><span>Set it up</span></a>
-          <ul>
-            <li><a class="link" href={links.github}>GitHub</a></li>
-            <li><a class="link" href={links.pypi}>PyPI</a></li>
-            <li>Free and open source, MIT license</li>
-          </ul>
-        </div>
-      </div>
-    </Split>
-  </footer>
+  <End slot="after" from={40} next={{ label: 'Set it up', href: 'start/' }} />
   <script>
     import '../motion';
   </script>

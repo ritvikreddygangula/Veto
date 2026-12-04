@@ -154,6 +154,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .again { margin-top: 1rem; padding: 0.5rem 0; font-weight: 620; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 .again:hover { text-decoration-thickness: 4px; }
 .answer { display: flex; flex-direction: column; gap: 1.25rem; }
+.answer__tag { font-weight: 620; }
 .answer__word { font-size: var(--t-xl); font-weight: 760; letter-spacing: -0.035em; line-height: 0.95; }
 .answer__why { font-size: var(--t-m); line-height: 1.35; max-width: 30rem; }
 .answer__call { font-size: 0.8125rem; line-height: 1.7; overflow-wrap: anywhere; }
@@ -171,10 +172,10 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 
 /* Rules */
 .rules__source { display: flex; flex-direction: column; gap: 1.25rem; position: sticky; top: calc(var(--top-h) + 2rem); }
-/* Long lines wrap under themselves, not back at the margin. */
-.rules__source span { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: -2ch; }
+.lines span { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rules__source p { font-weight: 620; }
-.rules__source pre { min-height: 20rem; font-size: clamp(0.8125rem, 0.6rem + 0.5vw, 1rem); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules__source pre { min-height: 15rem; font-size: clamp(0.8125rem, 0.45rem + 0.8vw, 1.25rem); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules__source .rules__guard { min-height: 0; }
 .rules__list { margin-top: 2.25rem; }
 .rules__list button { position: relative; width: 100%; padding: 0.8rem 1.35rem 0.8rem 0; font-size: var(--t-m); line-height: 1.2; font-weight: 520; }
 .rules__list span { display: inline-block; transition: translate 0.4s var(--out); }
@@ -190,7 +191,8 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .proof__numbers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2rem; align-content: start; }
 .proof__numbers b { display: block; font-size: clamp(8rem, 24vw, 26rem); font-weight: 800; line-height: 0.74; letter-spacing: -0.07em; margin-left: -0.05em; font-variant-numeric: lining-nums; font-stretch: 85%; }
 .proof__numbers span { display: block; margin-top: 2rem; max-width: 14rem; font-size: var(--t-m); line-height: 1.25; }
-.proof__speed { grid-column: 2; color: var(--pale); padding: 0 var(--gutter) clamp(5rem, 9vw, 9rem); display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+.proof__speed { grid-column: 2; color: var(--pale); padding: 0 var(--gutter) clamp(5rem, 9vw, 9rem); }
+.proof__speed p { font-size: var(--t-m); line-height: 1.35; }
 
 /* End */
 .end .split__agent { padding: clamp(4rem, 8vw, 8rem) 0 2.5rem; overflow: clip; }
@@ -212,10 +214,11 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .start__index a:hover span, .start__index a[aria-current] span { translate: 1.1rem 0; }
 .start__index a:hover::before, .start__index a[aria-current]::before { scale: 1 1; }
 .start__index a[aria-current] { font-weight: 740; }
+.start__index a:hover { font-stretch: 112%; }
 .start .lede { margin-top: 1.25rem; }
 .steps { counter-reset: step; max-width: 54rem; }
 .steps > li { counter-increment: step; padding-top: clamp(3.5rem, 6vw, 6rem); }
-.steps h2 { font-size: clamp(1.75rem, 1.2rem + 2vw, 3rem); }
+.steps h2 { font-size: clamp(1.75rem, 1.2rem + 2vw, 3rem); letter-spacing: -0.025em; word-spacing: 0.06em; }
 .steps h2::before { content: counter(step) ' '; font-stretch: 62%; font-weight: 860; margin-right: 0.18em; }
 .steps p { margin-top: 0.9rem; }
 .code { margin-top: 1.5rem; background: var(--world-deep); }
@@ -229,8 +232,8 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 
 /* 404 */
 .lost { min-height: calc(100svh - var(--top-h)); grid-template-rows: 1fr auto; }
-.lost .split__agent { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1.5rem; }
-.lost .lanes { padding-bottom: 4rem; }
+.lost .split__agent { padding-block: 2.5rem; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1.5rem; }
+.lost .lanes { padding-bottom: 2.5rem; }
 
 /* Phone: each half is its own row, and the other side stays as a strip so the line keeps
    stepping down the page. */
@@ -249,9 +252,9 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
   .lost { display: flex; flex-direction: column; }
   .lost .split__world { display: none; }
   .lost .lanes { flex: 1; padding-top: 2.5rem; }
-  .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .hero .split__agent { padding-block: 2.5rem 2rem; }
-  .hero .split__world { display: none; }
+  .hero .split__world { display: block; padding-block: 1.75rem 1.5rem; }
+  .hero .hero__world { font-size: 1.0625rem; }
   .lanes, .try .lanes { --x: 42; --lane: 1.6rem; position: relative; background: linear-gradient(90deg, var(--agent) calc(var(--x) * 1%), var(--world) calc(var(--x) * 1%)); padding-block: 1.5rem; }
   .lanes::before, .lanes::after { content: ''; position: absolute; z-index: 2; background: var(--line); }
   .lanes::after { inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; }
@@ -268,7 +271,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
   .try .answer { gap: 0.6rem; }
   .try .answer__why { font-size: 1.0625rem; }
   .try .answer__call { display: none; }
-  .try .lanes::before { left: var(--strip); right: calc(100% - var(--x) * 1%); }
+  .hero .lanes::before, .try .lanes::before { left: var(--strip); right: calc(100% - var(--x) * 1%); }
   .try__note { padding: 2rem var(--gutter) 3rem; background: var(--agent); max-width: none; border-top: var(--line-w) solid var(--line); }
   .can h2, .start__index { position: static; max-width: none; }
   .can .split__agent { padding-block: 3rem; }
@@ -300,9 +303,13 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 
 /* Moving between pages: the new page arrives behind the line. */
 @media (prefers-reduced-motion: no-preference) {
-  ::view-transition-old(root) { animation: none; }
-  ::view-transition-new(root) { animation: wipe 0.6s cubic-bezier(0.7, 0, 0.2, 1) both; }
-  @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  /* Both pages are cut back from the moving edge, and the gap between them is the line. */
+  ::view-transition { background: var(--line); }
+  ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: 0.6s cubic-bezier(0.7, 0, 0.2, 1) both; }
+  ::view-transition-old(root) { animation-name: leave; }
+  ::view-transition-new(root) { animation-name: arrive; }
+  @keyframes leave { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 calc(100% + var(--line-w) * 2)); } }
+  @keyframes arrive { from { clip-path: inset(0 calc(100% + var(--line-w) * 2) 0 0); } to { clip-path: inset(0 0 0 0); } }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }

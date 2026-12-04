@@ -188,6 +188,6 @@ Context: the spec's Part 9 has a page that drives a live `veto serve`, with reco
 Options: host a Veto server behind the page; run CEL in the browser; precompute the engine's answers.
 Chosen: precompute. A visitor has six calls to choose from. With the starter policies, a decision depends only on how often each call was made before, capped at two, so 3^6 = 729 states cover every sequence. `ui/scripts/build_data.py` asks the real engine for all of them, and the page looks them up.
 - `tests/test_ui_data.py` replays 300 random sequences through the engine and compares. It also fails when the committed data is stale.
-- The site is built with Astro (static HTML, about 35 KB of script) and published on GitHub Pages from `main`. It needs no account or secret and makes no third-party requests.
+- The site is built with Astro (static HTML, about 33 KB of script, compressed) and published on GitHub Pages from `main`. It needs no account or secret and makes no third-party requests.
 Reason: nothing public can be attacked or overloaded, and the demo cannot disagree with the engine. Cost: visitors cannot type their own arguments or rules. A new starter policy that depends on the order of calls would break the 729-state claim, and the random-sequence test would say so.
 Revisit when: Veto has authentication and rate limits. Then a live mode is possible.

@@ -52,6 +52,7 @@ function tryIt() {
   let started = false;
 
   const say = (word: string, why: string, call: string) => {
+    $('.answer__tag', answer)?.remove();
     $('.answer__word', answer)!.textContent = word;
     $('.answer__why', answer)!.textContent = why;
     $('.answer__call', answer)!.textContent = call;

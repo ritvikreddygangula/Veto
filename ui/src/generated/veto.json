@@ -956,8 +956,6 @@
    "missed": 23,
    "recall": 0.75
   },
-  "engine_us_fresh": 7.8,
-  "engine_ms_1000": 4.7482,
   "load_rps": 1500,
   "load_p99_ms": 4.4
  }

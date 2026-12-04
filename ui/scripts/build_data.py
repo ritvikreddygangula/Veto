@@ -138,10 +138,6 @@ def results(engine: Engine) -> dict[str, Any]:
     if int(before[1]) == 0:
         raise SystemExit("EVAL_LOG.md: the first generated run should have mismatches")
 
-    def engine_us(history: int) -> float:
-        row = _find(rf"^\| {history} \| 1 \| [\d.,]+ \| ([\d.,]+) \|", bench, "BENCHMARKS.md")
-        return float(row[1].replace(",", ""))
-
     load = _find(
         r"^\| memory \| 500 \| ([\d,]+) \| [\d,]+ \| [\d.]+ \| [\d.]+ \| ([\d.]+) \|",
         bench,
@@ -155,8 +151,6 @@ def results(engine: Engine) -> dict[str, Any]:
             "missed": int(before[1]),
             "recall": float(before[3]),
         },
-        "engine_us_fresh": engine_us(0),
-        "engine_ms_1000": engine_us(1000) / 1000,
         "load_rps": int(load[1].replace(",", "")),
         "load_p99_ms": float(load[2]),
     }
