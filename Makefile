@@ -75,3 +75,12 @@ mcp-test:
 
 mcp-agent:
 	uv run python -m mcp_demo.agent --replay mcp_demo/cassettes/agent.jsonl
+
+ui-data:
+	uv run python ui/scripts/build_data.py
+
+ui-dev:
+	cd ui && npm install && npm run dev
+
+ui-build:
+	cd ui && npm ci && npm run build
