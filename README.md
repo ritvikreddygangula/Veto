@@ -104,7 +104,7 @@ The starter policies in `policies/starter.yaml` came out of this loop. See [docs
 
 ## Python SDK (`veto-guard`)
 
-A separate package that depends only on `httpx`. Install it with `pip install -e sdk/python` (`make install` already does this here).
+A separate package that depends only on `httpx`: `pip install veto-guard`. In this repo, `make install` already installs it from `sdk/python`.
 
 ```python
 from veto_guard import Veto, VetoBlocked, ApprovalRequired
@@ -129,6 +129,10 @@ What the SDK guarantees:
 - **Reporting:** a failed result report never hides the tool's own return value or exception.
 
 `sim/demo_agent.py` runs the same tools under a real LLM through any OpenAI-compatible endpoint, with record and replay cassettes. CI replays it offline.
+
+## MCP
+
+[`mcp_demo/`](mcp_demo/README.md) is a Model Context Protocol server whose tools are guarded by Veto. A blocked call comes back as a tool error with the reasons, so the model can correct itself, and the session carries on. `make mcp-test` drives it end to end with the official MCP client. Its README has the config for using it from a desktop client.
 
 ## Keep runs in Postgres
 

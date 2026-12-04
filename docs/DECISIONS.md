@@ -173,3 +173,12 @@ Chosen: keep jsonb, as the spec asks. Idempotent retries compare in SQL (`args =
 Reason: values are equal as JSON. Cost: in past calls CEL may see an int where the memory store gives a double, so a custom policy doing mixed arithmetic on huge floats could decide differently. `GET /v1/runs` shows `1234567890123456800` for `1.2345678901234568e18`.
 Revisit when: a policy needs exact float identity. Then store args as `json` or as text next to the jsonb.
 
+## D-024: How Veto's answers travel over MCP   (2026-12-03, MCP end-to-end)
+Context: the spec asks for a `FastMCP` server whose blocked calls come back as `isError` results carrying the Veto message. The `mcp` SDK is now 2.x. `FastMCP` became `MCPServer`, and a tool exception the SDK does not know reaches the client only as `Error executing tool <name>`, with the text withheld.
+Options: pin `mcp<2`; build on 2.x.
+Chosen: build on `mcp>=2.3,<3`.
+- Veto exceptions are re-raised as `ToolError`, so the result text is the SDK's `Error executing tool <name>: ` prefix followed by Veto's full message.
+- Arguments outside a tool's schema are refused. The SDK would drop them silently, so a model that added `bcc` would believe it was sent.
+- One stdio process is one session and one Veto run.
+Reason: a guard that blocks without saying why leaves the agent unable to recover. Cost: a client that keeps one process across several chats shares one run between them, documented in `mcp_demo/README.md`.
+Revisit when: serving MCP over HTTP, where one process holds many sessions and each needs its own run.
