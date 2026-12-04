@@ -62,7 +62,7 @@ policies:
     title: 'Test your rules',
     text: 'Write down calls and the answer each one should get, one per line. Veto replays them and shows every wrong answer.',
     blocks: [
-      { label: 'mine.jsonl', code: `{"run_id": "t1", "step": 1, "tool": "issue_refund", "args": {"order_id": "A-1", "amount": 20}, "expect": "block"}` },
+      { label: 'mine.jsonl', code: `{"run_id":"t1","step":1,"tool":"issue_refund","args":{"amount":20},"expect":"block"}` },
       { label: 'Terminal', code: 'uv run veto test --traces mine.jsonl' },
     ],
   },
@@ -98,7 +98,7 @@ uv run veto serve --store postgres \\
 >
   <Split x={27} class="start" label="Set it up">
     <nav slot="agent" class="start__index" aria-label="Steps">
-      <ol>{steps.map((s) => <li><a class="link" href={`#${s.id}`}>{s.title}</a></li>)}</ol>
+      <ol>{steps.map((s) => <li><a href={`#${s.id}`} data-step><span>{s.title}</span></a></li>)}</ol>
     </nav>
     <div slot="world">
       <h1>Set it up</h1>

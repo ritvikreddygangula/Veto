@@ -74,7 +74,7 @@ function tryIt() {
     const lane = template!.content.firstElementChild!.cloneNode(true) as HTMLElement;
     lane.dataset.decision = decision;
     $('.sr', lane)!.textContent = `${call.ask}: ${answerWord[decision]}${reason && `, ${reason}`}.`;
-    $$('b', lane).forEach((b) => (b.textContent = call.ask));
+    $$('.lane__word', lane).forEach((w) => (w.textContent = call.ask));
     const why = $<HTMLElement>('.lane__why', lane)!;
     why.textContent = answerWord[decision];
     if (reason) why.append(Object.assign(document.createElement('small'), { textContent: reason }));
@@ -115,6 +115,21 @@ function follow() {
   $$('.split').forEach((s) => watch.observe(s));
 }
 
+/** Mark the step being read in the setup page's index. */
+function steps() {
+  const links = $$<HTMLAnchorElement>('[data-step]');
+  if (!links.length) return;
+  const watch = new IntersectionObserver(
+    (entries) =>
+      entries.forEach((e) => {
+        if (!e.isIntersecting) return;
+        links.forEach((a) => (a.hash === `#${e.target.id}` ? a.setAttribute('aria-current', 'step') : a.removeAttribute('aria-current')));
+      }),
+    { rootMargin: '-25% 0px -70% 0px' },
+  );
+  links.forEach((a) => watch.observe($(a.hash)!));
+}
+
 function rules() {
   const buttons = $$<HTMLButtonElement>('[data-rule]');
   buttons.forEach((b) =>
@@ -151,5 +166,6 @@ document.fonts.ready.then(() => {
 });
 tryIt();
 follow();
+steps();
 rules();
 copying();

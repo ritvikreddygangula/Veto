@@ -40,6 +40,10 @@ const ld = {
     <meta property="og:image:alt" content="Say no before the tool runs. Calls stopped at a red line between an agent's side and the real world." />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={JSON.stringify(ld)} />
+    <style is:inline>
+      /* Here and not in the stylesheet: the browser must know before the page first shows. */
+      @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+    </style>
     <script is:inline>
       // Hide the moving words only while the script that moves them is on its way.
       document.documentElement.classList.add('js');

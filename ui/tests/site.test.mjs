@@ -123,15 +123,53 @@ test('nothing runs off the page at any width, and every word stays readable', as
     const { overflow, wide, cut } = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
       wide: [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`).slice(0, 8),
-      cut: [...document.querySelectorAll('.lane b')].filter((b) => {
+      cut: [...document.querySelectorAll('.lane b, .lane__why')].filter((b) => {
         const r = b.getBoundingClientRect();
         return r.left < 0 || r.right > innerWidth;
       }).map((b) => b.textContent),
     }));
     assert.ok(overflow <= 0, `${width}px scrolls sideways by ${overflow}: ${wide.join(', ')}`);
     assert.deepEqual(cut, [], `cut off at ${width}px`);
+    const under = await page.evaluate(() => [...document.querySelectorAll('.lane__why')].filter((why) => {
+      const row = why.closest('.lane');
+      const line = row.getBoundingClientRect().left + (row.offsetWidth * parseFloat(getComputedStyle(row).getPropertyValue('--x'))) / 100;
+      return why.getBoundingClientRect().right > line - 4;
+    }).map((why) => why.textContent));
+    assert.deepEqual(under, [], `answers run under the line at ${width}px`);
     await page.goto(`${origin}/Veto/start/`);
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `setup page at ${width}px`);
+    await close();
+  }
+});
+
+test('going from page to page is wiped in by the line, both ways', async () => {
+  const { page, problems, close } = await open('/Veto/', { reducedMotion: 'no-preference' });
+  await page.addInitScript(() => addEventListener('pagereveal', (e) => { window.wiped = Boolean(e.viewTransition); }));
+  for (const [selector, path] of [['.hero .button', '/Veto/start/'], ['.top__name', '/Veto/'], ['.top__nav a:nth-child(2)', '/Veto/start/']]) {
+    await page.click(selector);
+    await page.waitForURL(origin + path);
+    await page.waitForTimeout(900);
+    assert.equal(await page.evaluate(() => window.wiped), true, `to ${path}`);
+  }
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test('the setup page marks the step being read', async () => {
+  const { page, close } = await open('/Veto/start/');
+  for (const id of ['guard', 'test', 'mcp']) {
+    await page.evaluate((x) => document.getElementById(x).scrollIntoView(), id);
+    await page.waitForSelector(`[data-step][href="#${id}"][aria-current="step"]`, { timeout: 2000 });
+    assert.equal(await page.locator('[data-step][aria-current]').count(), 1);
+  }
+  await close();
+});
+
+test('the first screen shows every example call on common laptop sizes', async () => {
+  for (const [width, height] of [[1280, 640], [1366, 768], [1440, 900], [1920, 1080]]) {
+    const { page, close } = await open('/Veto/', { viewport: { width, height } });
+    const bottom = await page.locator('.lanes--hero .lane').last().evaluate((el) => el.getBoundingClientRect().bottom);
+    assert.ok(bottom <= height, `last call ends at ${Math.round(bottom)} on ${width}x${height}`);
     await close();
   }
 });

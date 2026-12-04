@@ -16,7 +16,7 @@ const can = [
   ['Tell the agent why', 'A refused call comes back with the reason in words, so the model can fix its next step.'],
   ['Give the same answer every time', 'No model sits in the decision. The same call in the same run always gets the same answer.'],
   ['Stay closed when something breaks', 'If a rule errors or the server is down, the tool does not run. You can choose otherwise.'],
-  ['Guard MCP tools', 'Put it in front of the tools of a Model Context Protocol server. A demo server is included.'],
+  ['Guard MCP tools', 'MCP is how many AI apps connect to their tools. Veto can stand in front of those too, and a demo server is included.'],
   ['Remember across restarts', 'Keep runs in memory, or in Postgres so several servers can share them.'],
 ];
 
@@ -32,6 +32,9 @@ const plain: Record<string, string> = {
   'email-recipient-allowlist': 'Email one company address at a time, nobody else.',
   'repeat-call-loop': 'Stop the third identical call.',
 };
+// Easiest to read first. The order on the page only; Veto reports rules in file order.
+const order = ['refund-amount-cap', 'refund-amount-positive', 'refund-large-needs-approval', 'repeat-call-loop', 'refund-requires-order-lookup', 'email-recipient-allowlist'];
+const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 const r = veto.results;
 const n = (v: number) => v.toLocaleString('en-US');
 ---
@@ -48,6 +51,7 @@ const n = (v: number) => v.toLocaleString('en-US');
         <a class="button" href={path('start/')}><span>Set it up</span></a>
         <Copy text="pip install veto-guard" />
       </div>
+      <p class="hero__note">The Python package for your agent. It talks to a small server you run.</p>
     </Fragment>
     <p slot="world" class="hero__world">On this side: refunds, emails, your database. Only what crosses the line happens.</p>
     <ul class="lanes lanes--hero" data-hero aria-label="Five calls an agent made, and Veto’s answers">
@@ -58,7 +62,7 @@ const n = (v: number) => v.toLocaleString('en-US');
   <Split x={50} from={58} id="try" class="try" label="Try it">
     <Fragment slot="agent">
       <h2>Now you be the agent</h2>
-      <p>Make a few calls. Try a refund before you look up the order, then after.</p>
+      <p>Make a few calls. Try a refund before you look up the order, then after. Veto remembers everything in a run, which is one conversation or task.</p>
       <div class="calls" data-calls>
         {veto.calls.map((c) => (
           <button type="button" class="call" data-call={c.id} disabled>
@@ -91,7 +95,7 @@ const n = (v: number) => v.toLocaleString('en-US');
   <Split x={60} from={30} id="rules" class="rules">
     <div slot="agent" class="rules__source">
       <p id="rules-source-label">The rule, exactly as Veto reads it</p>
-      {veto.policies.map((p, i) => (
+      {rules.map((p, i) => (
         <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><code>{sources[p.id].split('\n').map((line) => <span style={`--in:${line.search(/\S/)}`}>{line.trimStart() + '\n'}</span>)}</code></pre>
       ))}
     </div>
@@ -99,7 +103,7 @@ const n = (v: number) => v.toLocaleString('en-US');
       <h2>Rules you can read</h2>
       <p>A rule is a few lines in a text file. These six come with Veto. Change them, or write your own.</p>
       <ul class="rules__list">
-        {veto.policies.map((p, i) => (
+        {rules.map((p, i) => (
           <li><button type="button" data-rule={p.id} aria-controls={`rule-${p.id}`} aria-pressed={i === 0 ? 'true' : 'false'}><span>{plain[p.id]}</span></button></li>
         ))}
       </ul>
@@ -110,7 +114,7 @@ const n = (v: number) => v.toLocaleString('en-US');
     <div slot="agent">
       <h2>We tried to get past it</h2>
       <p>We made {r.before.calls} test calls, each labeled with the answer it should get. On the first full run, {r.before.missed} unsafe calls got across: negative refunds, and emails with an outsider hidden in a list or in bcc.</p>
-      <p>We fixed the rules and ran it again. Every change to Veto now has to pass all {r.calls} calls.</p>
+      <p>We fixed the rules, ran it again, and have added {r.calls - r.before.calls} calls since. Every change to Veto now has to pass all {r.calls}.</p>
       <p class="proof__caveat">We chose these test calls ourselves. They show the rules catch what we thought of, not everything. <a class="inline" href={links.evals}>Read the full test log</a></p>
     </div>
     <div slot="world" class="proof__numbers">
