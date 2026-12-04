@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent mcp-test loadtest docker-build docker-run
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent mcp-test mcp-agent loadtest docker-build docker-run
 
 install:
 	uv sync
@@ -72,3 +72,6 @@ docker-run:
 
 mcp-test:
 	uv run pytest mcp_demo tests/test_mcp_isolation.py -q
+
+mcp-agent:
+	uv run python -m mcp_demo.agent --replay mcp_demo/cassettes/agent.jsonl
