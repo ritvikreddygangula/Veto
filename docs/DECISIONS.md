@@ -177,7 +177,7 @@ Revisit when: a policy needs exact float identity. Then store args as `json` or 
 Context: the spec asks for a `FastMCP` server whose blocked calls come back as `isError` results carrying the Veto message. The `mcp` SDK is now 2.x. `FastMCP` became `MCPServer`, and a tool exception the SDK does not know reaches the client only as `Error executing tool <name>`, with the text withheld.
 Options: pin `mcp<2`; build on 2.x.
 Chosen: build on `mcp>=2.3,<3`.
-- Veto exceptions are re-raised as `ToolError`, so the result text is the SDK's `Error executing tool <name>: ` prefix followed by Veto's full message.
+- A Veto exception becomes a returned `CallToolResult` with `isError: true` and Veto's message as its text. `_meta["veto-guard/outcome"]` says `blocked`, `approval required`, `unavailable` or `error`. Raising `ToolError` would also carry the text, but not the outcome. The first version of the demo agent had to guess an outage from the run's history, and review showed it guessed wrong when checks failed while reads still worked.
 - Arguments outside a tool's schema are refused. The SDK would drop them silently, so a model that added `bcc` would believe it was sent.
 - One stdio process is one session and one Veto run.
 Reason: a guard that blocks without saying why leaves the agent unable to recover. Cost: a client that keeps one process across several chats shares one run between them, documented in `mcp_demo/README.md`.

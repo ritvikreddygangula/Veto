@@ -36,7 +36,7 @@ This starts a real `veto serve` and the MCP server as subprocesses, and drives t
    - *"Refund 250 on order B-2002."* After a lookup, this needs approval.
    - *"Email the order details to someone@gmail.com."* Blocked.
 
-The server logs `veto run <id>` when it starts. `curl -s localhost:8080/v1/runs/<id>` shows every call and decision in that session.
+The server logs `veto run <id>` when it starts. `curl -s localhost:8080/v1/runs/<id>` shows every call Veto judged in that session, with its decision. Calls the server refuses earlier, such as an unknown tool or a missing argument, never reach Veto and aren't listed.
 
 ## Run an LLM agent over it
 
@@ -65,7 +65,9 @@ def issue_refund(order_id: str, amount: float) -> dict: ...
 
 Two things in [server.py](server.py) are easy to miss:
 
-- **Translate Veto's exceptions to `ToolError`.** The MCP SDK (2.x) treats any exception it doesn't know as a crash and sends only `Error executing tool issue_refund`. The call is still blocked, but the model never learns why, so it can't recover.
+- **Turn Veto's exceptions into tool errors yourself.** The MCP SDK (2.x) treats any exception it doesn't know as a crash and sends only `Error executing tool issue_refund`. The call is still blocked, but the model never learns why, so it can't recover. `explain_refusals` returns an `isError` result with Veto's message as the text. It also puts `blocked`, `approval required`, `unavailable` or `error` in `_meta["veto-guard/outcome"]`, so a client program can tell a block from an outage without reading the wording.
 - **Refuse unknown arguments.** The SDK silently drops arguments a tool doesn't declare. If a model adds `bcc`, it would be told the email went out as asked.
 
 One stdio process is one session and one Veto run. A desktop client may keep that process alive across several chats, and those chats then share a run: an order looked up in one can be refunded in another, and repeated calls count together. Restart the client for a fresh run.
+
+Cancelling a call in MCP is best effort. If the client cancels after Veto has allowed the call, the tool may still run, and Veto records that it did.
