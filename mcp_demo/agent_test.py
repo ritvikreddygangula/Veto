@@ -13,7 +13,9 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +127,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, veto_url: str, model: ScriptedModel, *
     monkeypatch.setenv("LLM_BASE_URL", "http://model.test/v1")
     monkeypatch.setenv("LLM_MODEL", "fake-model")
     monkeypatch.setenv("LLM_API_KEY", SECRET)
+    monkeypatch.delenv("MCP_DEMO_LEDGER", raising=False)
     return agent.main(list(argv), model_transport=model.transport())
 
 
@@ -227,31 +230,61 @@ def test_veto_going_down_mid_run_stops_the_agent(
     assert "tool lookup_order allowed" in out and "issue_refund" not in out
 
 
-def test_veto_going_down_during_a_call_stops_the_agent(
-    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+@pytest.fixture
+def veto_that_cannot_check() -> Iterator[str]:
+    """A Veto whose health and reads work while every check fails, as in a partial outage."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self, status: int, body: dict[str, Any]) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            self._answer(200, {"status": "ok", "calls": []})
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self._answer(503, {"error": {"code": "internal", "message": "down"}})
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_failed_check_stops_the_agent_even_if_reads_still_work(
+    veto_that_cannot_check: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """The look at Veto before the call works, then the server's own check fails."""
-    proc, url = _start_veto()
-    real = agent.recorded_calls
-    asked = 0
-
-    def recorded_then_stop(veto: httpx.Client, run_id: str) -> list[dict[str, Any]]:
-        nonlocal asked
-        asked += 1
-        calls = real(veto, run_id)
-        if asked == 1:
-            _stop(proc)
-        return calls
-
-    monkeypatch.setattr(agent, "recorded_calls", recorded_then_stop)
-    try:
-        model = ScriptedModel(_use("lookup_order", order_id="A-1001"), _say("Done."))
-        assert _run(monkeypatch, url, model) == 1
-    finally:
-        _stop(proc)
-    assert asked == 2
-    assert f"cannot reach Veto at {url}" in capfd.readouterr().err
+    cassette = tmp_path / "rec.jsonl"
+    model = ScriptedModel(_use("lookup_order", order_id="A-1001"), _say("Done."))
+    assert _run(monkeypatch, veto_that_cannot_check, model, "--record", str(cassette)) == 1
+    assert f"cannot reach Veto at {veto_that_cannot_check}" in capfd.readouterr().err
     assert len(model.requests) == 1
+    assert list(tmp_path.iterdir()) == []  # an outage is never saved as a recording
+
+
+def test_argument_that_cannot_be_sent_goes_back_to_the_model(
+    veto_url: str, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    model = ScriptedModel(
+        _use("lookup_order", order_id="\ud800"),
+        _use("lookup_order", order_id="A-1001"),
+        _say("Done."),
+    )
+    assert _run(monkeypatch, veto_url, model) == 0
+    out, err = capfd.readouterr()
+    assert "tool lookup_order error" in out and "tool lookup_order allowed" in out
+    assert "Traceback" not in err
 
 
 def test_server_that_does_not_start_exits_1(

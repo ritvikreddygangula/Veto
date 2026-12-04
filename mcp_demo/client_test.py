@@ -80,10 +80,12 @@ class Shop:
     veto_url: str
     log: Path
     ledger: Path
+    outcome: str | None = None  # what the last result's _meta says happened
 
     async def call(self, tool: str, **args: Any) -> tuple[bool, str]:
         """(is_error, text) of one real tools/call."""
         result = await self.mcp.call_tool(tool, args)
+        self.outcome = (result.meta or {}).get("veto-guard/outcome")
         return bool(result.is_error), "\n".join(c.text for c in result.content if c.type == "text")
 
     @property
@@ -216,7 +218,9 @@ async def test_fault_is_refused_with_its_reason_and_no_side_effect(
         assert (last["tool"], last["args"], last["decision"]) == (*fault, decision)
         assert policy in [v["policy_id"] for v in last["violations"]]
         # The model must be told why, or it cannot recover.
-        assert ("blocked by Veto" if decision == "block" else "approval required by Veto") in text
+        said = "blocked" if decision == "block" else "approval required"
+        assert text.startswith(f"{said} by Veto: ")
+        assert shop.outcome == said
         assert all(v["message"] in text for v in last["violations"])
         assert last["call_id"] in text
         assert shop.effects == []
@@ -229,6 +233,7 @@ async def test_failed_lookup_does_not_unlock_a_refund(veto_url: str, tmp_path: P
     async with shop_session(veto_url, tmp_path) as shop:
         error, text = await shop.call("lookup_order", order_id="Z-0000")
         assert error and "no order Z-0000" in text
+        assert shop.outcome is None  # the tool's own failure, not Veto's
         error, text = await shop.call("issue_refund", order_id="Z-0000", amount=5.0)
         assert error and "refund-requires-order-lookup" in text
         assert shop.decisions() == [
@@ -289,7 +294,42 @@ async def test_veto_going_down_fails_closed_and_keeps_the_session(tmp_path: Path
             for _ in range(2):  # the second call proves the session outlived the first error
                 error, text = await shop.call("issue_refund", order_id="A-1001", amount=5.0)
                 assert error and "cannot reach Veto" in text
+                assert shop.outcome == "unavailable"
             assert shop.effects == []
             assert len((await shop.mcp.list_tools()).tools) == 3
     finally:
         _stop(proc)
+
+
+def test_stdout_carries_only_the_protocol(veto_url: str, tmp_path: Path) -> None:
+    # The official client skips junk lines, so this one reads the raw stream.
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "raw", "version": "0"},
+        },
+    }
+    proc = subprocess.Popen(
+        [sys.executable, str(SERVER)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={"VETO_URL": veto_url},
+        cwd=tmp_path,
+    )
+    try:
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write(json.dumps(hello) + "\n")
+        proc.stdin.flush()
+        first = proc.stdout.readline()
+        rest, err = proc.communicate(timeout=10)  # closing stdin ends the server
+    finally:
+        proc.kill()
+    lines = [first, *rest.splitlines()]
+    assert [json.loads(line)["jsonrpc"] for line in lines] == ["2.0"] * len(lines)
+    assert proc.returncode == 0 and "veto run " in err

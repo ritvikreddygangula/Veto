@@ -27,9 +27,11 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from veto_guard import Run, Veto, VetoError
+from mcp.types import CallToolResult, TextContent
+from veto_guard import ApprovalRequired, Run, Veto, VetoBlocked, VetoError, VetoUnavailable
 
 DEFAULT_VETO_URL = "http://127.0.0.1:8080"
+OUTCOME_KEY = "veto-guard/outcome"  # blocked, approval required, unavailable or error
 
 
 class Shop:
@@ -50,22 +52,37 @@ class Shop:
             f.write(json.dumps({"effect": effect, **details}) + "\n")
 
 
-def explain_refusals[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+def explain_refusals[**P, R](fn: Callable[P, R]) -> Callable[P, R | CallToolResult]:
     """Turn Veto's exceptions into tool errors the model can read.
 
     The SDK treats any exception it does not know as a crash and sends only "Error executing
     tool <name>". A model that is not told why it was blocked cannot recover, so this matters
-    as much as the guard itself.
+    as much as the guard itself. The text is for the model. `_meta` says the same thing for
+    programs, so a client can tell a block from an outage without reading the wording.
     """
 
     @functools.wraps(fn)
-    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R | CallToolResult:
         try:
             return fn(*args, **kwargs)
-        except VetoError as exc:
-            raise ToolError(str(exc)) from exc
+        except VetoBlocked as exc:
+            return _refusal("blocked", exc)
+        except ApprovalRequired as exc:
+            return _refusal("approval required", exc)
+        except VetoUnavailable as exc:
+            return _refusal("unavailable", exc)
+        except VetoError as exc:  # Veto refused the request itself
+            return _refusal("error", exc)
 
     return wrapper
+
+
+def _refusal(outcome: str, exc: VetoError) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=str(exc))],
+        is_error=True,
+        _meta={OUTCOME_KEY: outcome},
+    )
 
 
 class StrictServer(MCPServer):

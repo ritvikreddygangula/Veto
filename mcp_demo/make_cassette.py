@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         "LLM_BASE_URL": "http://scripted-model.invalid/v1",
         "LLM_MODEL": demo_agent.DEFAULT_MODEL,
         "LLM_API_KEY": "",
+        "MCP_DEMO_LEDGER": "",
     }
     with patch.dict(os.environ, env):
         code = agent.main(["--record", str(args.out)], model_transport=scripted_model())
