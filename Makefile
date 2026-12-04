@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent loadtest docker-build docker-run
+.PHONY: install lint format typecheck test bench run walkthrough validate replay sdk-test sdk-build db-up db-down test-pg sim demo-agent mcp-test loadtest docker-build docker-run
 
 install:
 	uv sync
@@ -69,3 +69,6 @@ docker-build:
 # The container binds 0.0.0.0; publish it on host loopback only.
 docker-run:
 	docker run --rm -p 127.0.0.1:8080:8080 veto:dev
+
+mcp-test:
+	uv run pytest mcp_demo tests/test_mcp_isolation.py -q
