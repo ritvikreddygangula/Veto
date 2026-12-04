@@ -133,6 +133,18 @@ class ModelError(Exception):
     """The model endpoint failed or answered something unusable."""
 
 
+class ToolRefused(Exception):
+    """A tool that runs elsewhere (over MCP) answered with an error the model should read."""
+
+    def __init__(self, outcome: str, text: str) -> None:
+        super().__init__(text)
+        self.outcome = outcome
+
+
+class ToolsUnavailable(Exception):
+    """Whatever runs the tools is gone, so the agent cannot go on."""
+
+
 # --- the model, live or replayed --------------------------------------------------------
 
 
@@ -310,8 +322,10 @@ def call_tool(tools: dict[str, Callable[..., Any]], name: str, raw_args: Any) ->
         return _report(name, "error", shown, "error: arguments must be a JSON object")
     try:
         result = tools[name](**args)
-    except VetoUnavailable:
+    except (VetoUnavailable, ToolsUnavailable):
         raise
+    except ToolRefused as exc:
+        return _report(name, exc.outcome, shown, str(exc))
     except VetoBlocked as exc:
         return _report(name, "blocked", shown, str(exc))
     except ApprovalRequired as exc:
@@ -328,7 +342,13 @@ def _report(name: str, outcome: str, args: str, text: str) -> str:
     return text
 
 
-def run_agent(model: Model, tools: dict[str, Callable[..., Any]], name: str, turns: int) -> None:
+def run_agent(
+    model: Model,
+    schemas: list[dict[str, Any]],
+    tools: dict[str, Callable[..., Any]],
+    name: str,
+    turns: int,
+) -> None:
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": TICKET},
@@ -337,7 +357,7 @@ def run_agent(model: Model, tools: dict[str, Callable[..., Any]], name: str, tur
         body = {
             "model": name,
             "messages": messages,
-            "tools": TOOLS,
+            "tools": schemas,
             "tool_choice": "auto",
             "temperature": 0,
         }
@@ -395,6 +415,30 @@ def build_model(args: argparse.Namespace, transport: httpx.BaseTransport | None 
     return live if args.record is None else RecordingModel(live, args.record)
 
 
+def run_to_exit_code(
+    prog: str,
+    veto_url: str,
+    model: Model,
+    schemas: list[dict[str, Any]],
+    tools: dict[str, Callable[..., Any]],
+    turns: int,
+) -> int:
+    """Run the agent to its end, say on stderr what went wrong, and return the exit code."""
+    try:
+        run_agent(model, schemas, tools, os.environ.get("LLM_MODEL") or DEFAULT_MODEL, turns)
+        model.finish()
+    except CassetteError as exc:
+        print(f"{prog}: {exc}", file=sys.stderr)
+        return 2
+    except (ModelError, ToolsUnavailable) as exc:
+        print(f"{prog}: {exc}", file=sys.stderr)
+        return 1
+    except VetoUnavailable as exc:
+        print(f"{prog}: cannot reach Veto at {veto_url} ({exc})", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -403,7 +447,6 @@ def main(
 ) -> int:
     args = parse_args(argv)
     veto_url = os.environ.get("VETO_URL", DEFAULT_VETO_URL)
-    model_name = os.environ.get("LLM_MODEL") or DEFAULT_MODEL
     try:
         model = build_model(args, model_transport)
     except CassetteError as exc:
@@ -414,19 +457,10 @@ def main(
         return 1
     with Veto(veto_url, agent_id="demo-agent", timeout=5.0, transport=veto_transport) as veto:
         run = veto.start_run()
-        code = 0
         try:
-            run_agent(model, make_tools(run), model_name, args.max_turns)
-            model.finish()
-        except CassetteError as exc:
-            print(f"demo_agent: {exc}", file=sys.stderr)
-            code = 2
-        except ModelError as exc:
-            print(f"demo_agent: {exc}", file=sys.stderr)
-            code = 1
-        except VetoUnavailable as exc:
-            print(f"demo_agent: cannot reach Veto at {veto_url} ({exc})", file=sys.stderr)
-            code = 1
+            code = run_to_exit_code(
+                "demo_agent", veto_url, model, TOOLS, make_tools(run), args.max_turns
+            )
         finally:
             model.close()
         print(f"veto run {run.run_id}", flush=True)

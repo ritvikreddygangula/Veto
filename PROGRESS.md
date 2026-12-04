@@ -30,16 +30,16 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 7 (benchmarks and packaging) done on `perf/benchmarks-packaging`, waiting for you to push and merge, then do the release checklist below.
-- **Current branch:** `perf/benchmarks-packaging`.
-- **Next step:** after you merge, cut `test/mcp-e2e` from the updated `main` and start Part 8 per the roadmap.
-- **Blocked on:** you pushing and merging. The release steps are yours, and they can happen any time after the merge.
+- **Phase:** Part 8 (MCP end-to-end) done on `test/mcp-e2e`, waiting for you to push and merge.
+- **Current branch:** `test/mcp-e2e`.
+- **Next step:** after you merge, cut `feat/demo-ui` from the updated `main` and start Part 9 per the roadmap.
+- **Blocked on:** you pushing and merging, and deciding where the demo UI will be shown (release checklist, step 6).
 
 ## Release checklist (yours)
 
-`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. `veto-guard` was still free on PyPI on 2026-11-30.
+`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. Version 0.1.0 is live on PyPI (checked 2026-12-03 by installing it in a clean environment). For the next release, bump the version in `sdk/python/pyproject.toml`, merge, and repeat step 4 with the new number.
 
-1. [ ] **PyPI pending publisher** (pypi.org, Publishing, with 2FA on). Fill in:
+1. [x] **PyPI pending publisher** (pypi.org, Publishing, with 2FA on). Fill in:
    - Project name: `veto-guard`
    - Owner: `ritvikreddygangula`
    - Repository: `Veto`
@@ -47,9 +47,9 @@ Key files:
    - Environment: `pypi`
 
    The name is not reserved until the first publish succeeds.
-2. [ ] **GitHub environment:** in the repo, go to Settings, then Environments, then New environment, and name it `pypi`. Under protection rules, add yourself as a Required reviewer, so every publish waits for your approval.
-3. [ ] **Merge** `perf/benchmarks-packaging`, so the workflow is on `main`.
-4. [ ] **Publish:**
+2. [x] **GitHub environment:** in the repo, go to Settings, then Environments, then New environment, and name it `pypi`. Under protection rules, add yourself as a Required reviewer, so every publish waits for your approval.
+3. [x] **Merge** `perf/benchmarks-packaging`, so the workflow is on `main`.
+4. [x] **Publish:**
    ```bash
    git checkout main && git pull
    git tag veto-guard-v0.1.0 && git push origin veto-guard-v0.1.0
@@ -74,8 +74,8 @@ Key files:
 | 4 | `feat/python-sdk` | done | yes | yes (PR #5) |
 | 5 | `feat/postgres-store` | done | yes | yes (PR #6) |
 | 6 | `feat/eval-loop` | done | yes | yes (PR #7) |
-| 7 | `perf/benchmarks-packaging` | done | no | no |
-| 8 | `test/mcp-e2e` | not started | no | no |
+| 7 | `perf/benchmarks-packaging` | done | yes | yes (PR #8) |
+| 8 | `test/mcp-e2e` | done | no | no |
 | 9 | `feat/demo-ui` | not started | no | no |
 
 ## Working rules agreed so far
@@ -368,3 +368,23 @@ Only real measurements, with the command, date and hardware.
   - run.sh does not rewrite `[::1]`
 - **Verified:** `make lint typecheck` is clean. `make test-pg` gives 630 passed. `make replay` gives 0 mismatches. The quickstart works from a fresh clone.
 
+### 2026-12-03: MCP end-to-end (`test/mcp-e2e`)
+
+- Built:
+  - **`mcp_demo/server.py`:** three tools guarded by Veto, over stdio. One session is one run. It builds on mcp 2.x, where `FastMCP` is now `MCPServer` (D-024).
+  - **`mcp_demo/client_test.py`:** the official client makes real `tools/call` requests: the happy path, the six faults, a failed lookup, odd and unknown arguments, separate sessions, and Veto going down. Side effects are read from a ledger file outside the server process.
+  - **`mcp_demo/agent.py`:** the Part 6 agent with its tools discovered through `tools/list`, plus record and replay. `make mcp-agent` replays a scripted model.
+  - **Traces:** `testdata/traces/handwritten/mcp_agent.jsonl`, 3 calls from an MCP run. `make replay` now covers 488 calls.
+  - **Docs:** `mcp_demo/README.md` with a desktop client config.
+- Ran in parallel: the agent, in a worktree, while I wrote the docs. I built the server and the client tests first, because the agent depends on them.
+- Found while building: the MCP SDK hides the text of unknown exceptions, so a plain `@run.guard` blocks the call but never tells the model why. It also silently drops arguments a tool doesn't have.
+- Review (opus, about 60 argument shapes, racing calls and disconnects over raw stdio): no side effect got past the guard.
+  - **Fixed:** the agent treated an outage as an ordinary error when checks failed but reads worked. The server now states the outcome in `_meta`.
+  - **Fixed:** a lone surrogate in a model's argument crashed the agent.
+  - **Added:** a test that stdout carries only the protocol.
+- Deferred minors:
+  - `--record` into a missing directory gives a traceback
+  - Ctrl-C prints a traceback in the agent, and the server started by hand ignores it until stdin closes
+  - the tests fail if `HTTP_PROXY` is set without `NO_PROXY`
+- Not run here: the Postgres tests, because Docker was not running. No code under `src/` changed. CI runs them.
+- Not tested: a real desktop client, and recording with a real model. Both are your optional steps.
