@@ -417,3 +417,16 @@ Only real measurements, with the command, date and hardware.
 - The share image (`ui/public/og.png`) and the favicon were redrawn to match.
 - Checked: 9 of 9 browser tests, 11 of 11 page-data and snippet tests, 0 accessibility violations from axe on the home and setup pages, no sideways overflow. No outside critic scored this version.
 
+### 2026-12-05: Product page rebuilt: color, layout, less text (`feat/demo-ui`)
+
+- Your calls, in order: calmer than pink and green; then "no color at all" with greys; then change the layout altogether, cut the text, and let animation explain.
+- Colors: periwinkle (agent's side), ultramarine (real world), an orange line. Recorded in `ui/DESIGN.md`.
+- Home page layout:
+  - the hero puts the headline over a strip where calls hit the line
+  - a new looping How it works scene plays the engine's own answers
+  - features are a few words each
+  - the proof counts 23 down to 0
+- The setup page, the demo's answers and the page wipe are unchanged.
+- Fixed while checking: on a throttled phone the page moved as it loaded (CLS 0.12). It is now 0.
+- Checked: 9 of 9 browser tests, 0 accessibility violations on the home and setup pages, no sideways overflow, no console errors. No outside critic scored this version.
+
