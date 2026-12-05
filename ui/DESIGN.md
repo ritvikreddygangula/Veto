@@ -15,7 +15,7 @@ Metaphor:    A tribune stepping in front of an act and saying "veto", Latin for 
 Signature:   You play the agent. Each call you make crosses the line, waits on it, or stops dead at it.
 Emotion:     A firm hand. Nothing gets past by accident.
 Motion verb: Cross, or stop dead. Calls arrive at speed; a stopped one compresses against the line.
-Screenshot:  Pink and green halves, a red line, huge words squashed against it or already through.
+Screenshot:  Two quiet grey halves, a red line, words squashed against it or already through.
 ```
 
 Position is the answer. Left of the line is blocked, on it is waiting for a person, right of it
@@ -30,13 +30,18 @@ explaining; a rubber-stamped form, which could belong to any approval product.
 
   | Role | Value | Use |
   |---|---|---|
-  | `agent` | `#f3b7c6` | the agent's side |
-  | `world` | `#10392f` | the real world |
-  | `ink` | `#0c2a22` | text on pink |
-  | `pale` | `#f8dbe2` | text on green |
-  | `line` | `#e3231a` | the line, and nothing else: never text, never decoration |
+  | `agent` | `#f4f3ef` | the agent's side, warm off-white |
+  | `world` | `#e2e5e3` | the real world, a cooler grey one step darker |
+  | `ink` | `#1f2427` | all text, and the code blocks |
+  | `muted` | `#4d5b61` | call words once they are on the world side |
+  | `pale` | `#ecedea` | text on ink |
+  | `rule` | `#cdd2d0` | hairlines between the call buttons |
+  | `line` | `#d4442e` | the line, and nothing else: never text, never decoration |
 
-  Pink and green are near opposites, so the two sides can never be mistaken for each other.
+  Changed 2026-12-05 at the owner's request: pink against dark green felt loud. The halves now
+  differ by temperature and one step of value, so the red line is the only strong color on the
+  page. Type was set smaller and lighter at the same time; the large words are the call lanes,
+  the two proof numbers and the closing "Veto".
 - **Type:** Archivo for everything. Its width axis carries meaning: a call that got through is set
   wide, one that was stopped is set condensed. Martian Mono is for code only.
 - **Line:** one continuous red path from the header to the footer. Each section sets its position
