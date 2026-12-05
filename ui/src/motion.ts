@@ -104,16 +104,78 @@ function tryIt() {
   });
 }
 
-/** The header's piece of line slides to meet the section under it, so the line never breaks. */
-function follow() {
-  const top = $<HTMLElement>('[data-top]');
-  if (!top) return;
-  const at = top.offsetHeight + 1;
-  const watch = new IntersectionObserver(
-    (entries) => entries.forEach((e) => e.isIntersecting && top.style.setProperty('--x', (e.target as HTMLElement).dataset.x!)),
-    { rootMargin: `-${at}px 0px -${Math.max(innerHeight - at - 2, 0)}px 0px` },
-  );
-  $$('.split').forEach((s) => watch.observe(s));
+type Beat = { call: string; decision: Decision; rule: string; reason: string };
+
+/** How it works: one call at a time goes to the line, Veto checks a rule, the answer goes back.
+ * The calls and answers are the engine's own. Without motion the last one stands still. */
+function how() {
+  const scene = $<HTMLElement>('[data-how]');
+  const steps = $$<HTMLElement>('[data-how-steps] li');
+  if (!scene || still) return;
+  const beats = JSON.parse(scene.dataset.how!) as Beat[];
+  const call = $<HTMLElement>('[data-how-call]', scene)!;
+  const rule = $<HTMLElement>('[data-how-rule]', scene)!;
+  const answer = $<HTMLElement>('[data-how-answer]', scene)!;
+  const stage = scene.parentElement!;
+  steps[0].parentElement!.classList.add('is-live');
+  // GSAP owns these offsets from here on; a CSS translate would be folded away on first tween.
+  [call, rule, answer].forEach((el) => (el.style.translate = 'none'));
+  gsap.set(call, { xPercent: -100, yPercent: -50 });
+  gsap.set(rule, { xPercent: -50 });
+  gsap.set(answer, { xPercent: -100 });
+  const on = (i: number) => steps.forEach((s, j) => s.classList.toggle('is-on', i === j));
+
+  let current: gsap.core.Timeline | undefined;
+  let visible = false;
+  function play(i: number) {
+    const beat = beats[i];
+    call.textContent = beat.call;
+    rule.textContent = beat.rule;
+    answer.dataset.decision = beat.decision;
+    $('b', answer)!.textContent = answerWord[beat.decision];
+    $('span', answer)!.textContent = beat.reason || 'the tool runs';
+    const w = call.offsetWidth;
+    const line = parseFloat(getComputedStyle(stage).getPropertyValue('--x')) / 100 * stage.clientWidth;
+    const start = -(line - w - 24); // from the agent's edge of the strip
+    const end = beat.decision === 'allow' ? w + 14 : beat.decision === 'require_approval' ? w / 2 : 0;
+    const tl = gsap.timeline({ onComplete: () => play((i + 1) % beats.length), paused: !visible });
+    tl.call(() => on(0))
+      .set(call, { x: start, scaleX: 1, opacity: 0 })
+      .set([rule, answer], { opacity: 0 })
+      .to(call, { opacity: 1, duration: 0.3 })
+      .to(call, { x: -48, duration: 0.8, ease: 'power2.inOut' }, '<')
+      .call(() => on(1))
+      .fromTo(rule, { opacity: 0, y: -10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power3.out' }, '+=0.1')
+      .call(() => on(2), [], '+=0.55');
+    if (beat.decision === 'block') {
+      tl.to(call, { x: end, duration: 0.25, ease: 'power2.in' })
+        .to(call, { scaleX: 0.86, transformOrigin: 'right center', duration: 0.5, ease: 'back.out(2.2)' });
+    } else {
+      tl.to(call, { x: end, duration: 0.7, ease: 'power3.out' });
+    }
+    tl.fromTo(answer, { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: 'power3.out' }, '-=0.3')
+      .to([call, rule, answer], { opacity: 0, duration: 0.4 }, '+=1.8');
+    current = tl;
+  }
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (!current) play(0);
+    current!.paused(!visible);
+  }).observe(stage);
+}
+
+/** The 0 starts where we started, at 23, and counts down once it is on screen. */
+function countdown() {
+  const b = $<HTMLElement>('[data-count-from]');
+  if (!b || still) return;
+  const to = Number(b.textContent);
+  const n = { v: Number(b.dataset.countFrom) };
+  b.textContent = String(n.v);
+  new IntersectionObserver(([e], o) => {
+    if (!e.isIntersecting) return;
+    o.disconnect();
+    gsap.to(n, { v: to, duration: 1.4, delay: 0.3, ease: 'power2.inOut', onUpdate: () => (b.textContent = String(Math.round(n.v))) });
+  }, { threshold: 0.6 }).observe(b);
 }
 
 /** Mark the step being read in the setup page's index. */
@@ -166,7 +228,8 @@ document.fonts.ready.then(() => {
   hero();
 });
 tryIt();
-follow();
+how();
+countdown();
 steps();
 rules();
 copying();

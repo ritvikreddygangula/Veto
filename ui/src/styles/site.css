@@ -19,6 +19,7 @@
   --world-deep: #141f4f;
   --ink: #131a3d;
   --muted: #a9b8ef;
+  --soft: #46507c;
   --pale: #eef1fb;
   --line: #ff5a34;
   --line-w: clamp(4px, 0.4vw, 6px);
@@ -55,18 +56,17 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .skip { position: fixed; left: var(--gutter); top: 0.5rem; z-index: 20; padding: 0.7rem 1rem; background: var(--ink); color: var(--pale); translate: 0 -200%; }
 .skip:focus { translate: 0 0; outline-color: var(--ink); }
 
-/* Header: the same two halves, so it belongs to the page it floats over. */
+/* Header */
 @property --x { syntax: '<number>'; inherits: true; initial-value: 58; }
 .top {
-  transition: --x 0.55s var(--out);
   position: sticky; top: 0; z-index: 10; height: var(--top-h);
   display: flex; justify-content: space-between; align-items: center;
-  background: linear-gradient(90deg, var(--agent) calc(var(--x) * 1%), var(--world) calc(var(--x) * 1%));
+  background: color-mix(in srgb, var(--agent) 90%, transparent); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rule);
 }
-.top::after { content: ''; position: absolute; inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; background: var(--line); }
 .top__name { margin-left: var(--gutter); font-size: 1.5rem; font-weight: 740; letter-spacing: -0.04em; line-height: 1; padding: 0.5rem 0; transition: font-stretch 0.45s var(--out); }
 .top__name:hover { font-stretch: 125%; }
-.top__nav { display: flex; gap: clamp(1rem, 2vw, 2.25rem); justify-content: flex-end; padding-right: var(--gutter); color: var(--pale); font-size: var(--t-s); font-weight: 520; }
+.top__nav { display: flex; gap: clamp(1rem, 2vw, 2.25rem); justify-content: flex-end; padding-right: var(--gutter); color: var(--ink); font-size: var(--t-s); font-weight: 520; }
 
 /* Links draw a short piece of line. */
 .link { position: relative; display: inline-block; padding: 0.45rem 0; }
@@ -121,64 +121,83 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .lane__why small { display: block; font-size: inherit; font-weight: 420; }
 .js:not(.ready) .lane b { visibility: hidden; }
 
-/* Hero */
-.hero { min-height: calc(100svh - var(--top-h)); grid-template-rows: 1fr auto; }
-.hero .split__agent { padding-block: clamp(1.5rem, 4svh, 4.5rem) clamp(1rem, 2.5svh, 3rem); display: flex; flex-direction: column; justify-content: center; gap: clamp(1rem, 2.2svh, 1.75rem); }
-.hero__do { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.hero .split__world { display: flex; align-items: flex-end; padding-block: 0 clamp(1rem, 2.5svh, 3rem); }
-.hero__note { font-size: var(--t-s); margin-top: -0.35rem; }
-.hero__world { max-width: 22rem; font-size: var(--t-m); line-height: 1.35; }
-.lanes--hero { padding-bottom: clamp(1.5rem, 4svh, 3rem); }
-.hero { --lane: clamp(1.6rem, min(2.6vw, 4.2svh), 3.4rem); }
-.hero h1 { font-size: clamp(2.5rem, min(1.2rem + 4.4vw, 10svh), 5.75rem); }
+/* Stage: a strip split at the line, where calls are drawn. */
+.stage { position: relative; overflow: clip; background: linear-gradient(90deg, var(--agent) calc(var(--x) * 1%), var(--world) calc(var(--x) * 1%)); }
+.stage__line { position: absolute; z-index: 2; inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; background: var(--line); transform-origin: top; }
+.stage__labels span { position: absolute; top: 1rem; font-size: 0.8125rem; font-weight: 620; letter-spacing: 0.01em; }
+.stage__labels span:first-child { left: var(--gutter); color: var(--soft); }
+.stage__labels span:last-child { left: calc(var(--x) * 1% + var(--gutter)); color: var(--muted); }
+.stage .lanes { padding-block: 3.25rem 1.75rem; }
 
-/* Short windows: the calls at the line are the point, so they stay on the first screen. */
-@media (min-width: 801px) and (max-height: 800px) {
-  .hero .split__agent { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 1rem 1.5rem; padding-block: 1rem; }
-  .hero h1 { grid-column: 1 / -1; font-size: clamp(2.5rem, 10svh, 4.75rem); }
-  .hero .lede, .hero__note { font-size: var(--t-s); margin-top: -0.35rem; }
-.hero__world { font-size: 1.125rem; }
-  .hero .copy, .hero__note { display: none; }
-  .lanes--hero { padding-bottom: 1.25rem; }
-}
+/* Hero: the promise on top, calls hitting the line underneath. */
+.hero { min-height: calc(100svh - var(--top-h)); display: grid; grid-template-rows: 1fr auto; }
+.hero__text { align-content: center; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.5rem 4rem; align-items: end; padding: clamp(2rem, 6svh, 6rem) var(--gutter) clamp(1.75rem, 5svh, 4rem); }
+.hero h1 { font-size: clamp(2.75rem, min(1rem + 5.2vw, 11.5svh), 6.5rem); max-width: 11ch; }
+.hero__side { display: grid; gap: 1.5rem; padding-bottom: 0.4rem; }
+.hero__do { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.hero { --lane: clamp(1.5rem, min(2.5vw, 4svh), 3.25rem); }
+
+/* How it works: three beats, played by one call at a time. */
+.how { padding-block: clamp(5rem, 9vw, 9rem) 0; }
+.how h2, .how__steps { padding-inline: var(--gutter); }
+.how__steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 2.5rem; margin: 2.5rem 0 0; counter-reset: beat; }
+.how__steps li { counter-increment: beat; padding: 1rem 0 2rem; border-top: 3px solid var(--rule); font-size: var(--t-m); font-weight: 560; line-height: 1.25; transition: border-color 0.35s, opacity 0.35s; }
+.how__steps li::before { content: counter(beat); display: block; margin-bottom: 0.35rem; font-size: 0.8125rem; font-weight: 700; color: var(--soft); }
+.how__steps.is-live li { opacity: 0.4; }
+.how__steps.is-live li.is-on { opacity: 1; border-color: var(--line); }
+.stage--how { height: clamp(15rem, 21vw, 19rem); }
+.how__scene { position: absolute; inset: 0; }
+.how__call { position: absolute; top: 47%; left: calc(var(--x) * 1% - var(--line-w) / 2); translate: -100% -50%; padding: 0.8rem 1.1rem; background: var(--ink); color: var(--pale); font-size: clamp(0.75rem, 0.6rem + 0.45vw, 1.0625rem); white-space: nowrap; }
+.how__rule { position: absolute; z-index: 3; top: 15%; left: calc(var(--x) * 1%); translate: -50% 0; max-width: none; padding: 0.45rem 0.8rem; background: var(--line); color: var(--ink); font-size: 0.875rem; font-weight: 620; white-space: nowrap; }
+.how__answer { position: absolute; bottom: 12%; left: calc(var(--x) * 1% - 1.5rem); translate: -100% 0; text-align: right; max-width: none; font-size: var(--t-m); line-height: 1.2; white-space: nowrap; }
+.how__answer b { display: block; font-weight: 700; }
+.how__answer span { font-size: var(--t-s); color: var(--soft); }
 
 /* Try it */
-.try h2 + p, .rules h2 + p { margin-top: 1.25rem; }
-.calls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-top: 2rem; background: var(--rule); border: 1px solid var(--rule); }
-.call { position: relative; min-height: 4rem; padding: 0.5rem 1rem; background: var(--agent); font-weight: 540; font-size: 1rem; line-height: 1.2; overflow: clip; }
+.try { padding-top: clamp(5rem, 9vw, 9rem); }
+.try__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem 3rem; padding-inline: var(--gutter); }
+.try__head p { color: var(--soft); }
+.try__play { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.5rem; padding: 2.25rem var(--gutter) 2.5rem; }
+.calls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.call { position: relative; min-height: 5rem; padding: 0.85rem 1rem; background: var(--agent); font-weight: 560; font-size: 1.0625rem; line-height: 1.2; overflow: clip; }
+.call span { display: inline-grid; gap: 0.35rem; transition: translate 0.35s var(--out); }
+.call code { font-size: 0.75rem; color: var(--soft); }
 .call:focus-visible { outline-offset: -6px; }
 .call::after { content: ''; position: absolute; inset: 0 0 0 auto; width: var(--line-w); background: var(--line); translate: 100% 0; transition: translate 0.35s var(--out); }
-.call span { display: inline-block; transition: translate 0.35s var(--out); }
 .call:hover:enabled::after { translate: 0 0; }
 .call:hover:enabled span { translate: 0.6rem 0; }
 .call:active:enabled { background: var(--pale); }
 .call:disabled { cursor: default; }
-.again { margin-top: 1rem; padding: 0.5rem 0; font-weight: 620; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+.again { margin-top: 1rem; padding: 0.5rem 0; font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 .again:hover { text-decoration-thickness: 4px; }
-.answer { display: flex; flex-direction: column; gap: 1.25rem; }
-.answer__tag { font-weight: 620; }
-.answer__word { font-size: var(--t-xl); font-weight: 640; letter-spacing: -0.035em; line-height: 0.95; }
-.answer__why { font-size: var(--t-m); line-height: 1.35; max-width: 30rem; }
-.answer__call { font-size: 0.8125rem; line-height: 1.7; overflow-wrap: anywhere; }
-.lanes--run { min-height: calc(var(--lane) * 1.16 * 3); }
-.try { --lane: clamp(1.5rem, 0.9rem + 1.9vw, 2.75rem); }
-.try__note { grid-column: 1; padding: 3rem var(--gutter) clamp(4rem, 7vw, 7rem); font-size: var(--t-s); max-width: 32rem; }
-.try .split__agent, .try .split__world { padding-block: clamp(4rem, 6vw, 6rem) 3rem; }
+.answer { display: flex; flex-direction: column; justify-content: center; gap: 0.9rem; padding: 1.75rem 2rem; background: var(--world); color: var(--pale); min-height: 15rem; }
+.answer__tag { font-size: var(--t-s); color: var(--muted); }
+.answer__word { font-size: var(--t-xl); font-weight: 640; letter-spacing: -0.03em; line-height: 1; }
+.answer__why { line-height: 1.4; max-width: 30rem; }
+.answer__call { font-size: 0.8125rem; line-height: 1.7; color: var(--muted); overflow-wrap: anywhere; }
+.lanes--run { min-height: calc(var(--lane) * 1.16 * 4 + 5rem); }
+.try { --lane: clamp(1.4rem, 0.9rem + 1.6vw, 2.5rem); }
+.try__note { padding: 1rem var(--gutter) 0; font-size: 0.875rem; color: var(--soft); max-width: none; }
 
-/* What it can do */
-.can h2 { position: sticky; top: calc(var(--top-h) + 2rem); max-width: 5ch; }
-.can dl > div { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 0.5rem 2.5rem; align-items: baseline; }
-.can dl > div + div { margin-top: clamp(2rem, 3.6vw, 3.5rem); }
-.can dt { font-size: clamp(1.25rem, 1rem + 1vw, 1.875rem); font-weight: 600; letter-spacing: -0.025em; line-height: 1.05; text-wrap: balance; }
-.can dd { max-width: 28rem; }
+/* What it can do: six short claims, each marked by a piece of the line. */
+.can { padding: clamp(5rem, 9vw, 9rem) var(--gutter); }
+.can__list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3rem 2.5rem; margin-top: 3rem; }
+.can__list li { position: relative; padding-top: 1.1rem; border-top: 2px solid var(--rule); }
+.can__list li::before { content: ''; position: absolute; top: -2px; left: 0; width: 3rem; height: 2px; background: var(--line); transform-origin: left; transition: width 0.5s var(--out); }
+.can__list li:hover::before { width: 100%; }
+.can h3 { font-size: clamp(1.25rem, 1rem + 0.8vw, 1.75rem); font-weight: 620; letter-spacing: -0.02em; line-height: 1.1; }
+.can__list p { margin-top: 0.45rem; color: var(--soft); }
 
-/* Rules */
-.rules__source { display: flex; flex-direction: column; gap: 1.25rem; position: sticky; top: calc(var(--top-h) + 2rem); }
-.lines span { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rules__source p { font-weight: 620; }
-.rules__source pre { min-height: 15rem; font-size: clamp(0.8125rem, 0.6rem + 0.35vw, 1rem); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Rules: the real world's color, because rules are what guard it. */
+.rules { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem 5rem; padding: clamp(5rem, 9vw, 9rem) var(--gutter); background: var(--world); color: var(--pale); }
+.rules__pick > p { margin-top: 1rem; color: var(--muted); }
+.rules__source { display: flex; flex-direction: column; gap: 1rem; align-self: start; position: sticky; top: calc(var(--top-h) + 2rem); }
+.rules__source p { font-size: var(--t-s); font-weight: 600; color: var(--muted); }
+.rules__source pre { min-height: 13rem; padding: 1.25rem 1.5rem; background: var(--world-deep); font-size: clamp(0.8125rem, 0.6rem + 0.35vw, 1rem); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules__source pre:focus-visible { outline-offset: -4px; }
 .rules__source .rules__guard { min-height: 0; }
-.rules__list { margin-top: 2.25rem; }
+.lines span { display: block; padding-left: calc((var(--in) + 2) * 1ch); text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules__list { margin-top: 2rem; }
 .rules__list button { position: relative; width: 100%; padding: 0.7rem 1.35rem 0.7rem 0; font-size: 1.125rem; line-height: 1.25; font-weight: 460; }
 .rules__list span { display: inline-block; transition: translate 0.4s var(--out); }
 .rules__list button::before { content: ''; position: absolute; left: 0; top: 0.65rem; bottom: 0.65rem; width: var(--line-w); background: var(--line); scale: 1 0; transform-origin: top; transition: scale 0.35s var(--out); }
@@ -186,15 +205,15 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .rules__list button:hover::before, .rules__list [aria-pressed='true']::before { scale: 1 1; }
 .rules__list [aria-pressed='true'] { font-weight: 640; }
 
-/* Proof */
-.proof .split__agent { display: grid; gap: 1.25rem; align-content: start; }
-.proof .split__agent > div { display: grid; gap: 1.25rem; }
-.proof__caveat { font-size: var(--t-s); }
-.proof__numbers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2rem; align-content: start; }
-.proof__numbers b { display: block; font-size: clamp(5rem, 13vw, 12rem); font-weight: 680; line-height: 0.74; letter-spacing: -0.07em; margin-left: -0.05em; font-variant-numeric: lining-nums; font-stretch: 85%; }
-.proof__numbers span { display: block; margin-top: 2rem; max-width: 14rem; font-size: var(--t-m); line-height: 1.25; }
-.proof__speed { grid-column: 2; color: var(--pale); padding: 0 var(--gutter) clamp(5rem, 9vw, 9rem); }
-.proof__speed p { font-size: var(--t-m); line-height: 1.35; }
+/* Proof: the line runs from where we started to where we are. */
+.proof { padding: clamp(5rem, 9vw, 9rem) var(--gutter); }
+.proof__numbers { display: grid; grid-template-columns: auto minmax(3rem, 1fr) auto; align-items: center; gap: 2.5rem; margin-top: 3rem; }
+.proof__numbers p { max-width: none; }
+.proof__numbers b { display: block; min-width: 2ch; font-size: clamp(5rem, 13vw, 12rem); font-weight: 680; line-height: 0.8; letter-spacing: -0.06em; margin-left: -0.05em; font-variant-numeric: tabular-nums; font-stretch: 85%; }
+.proof__numbers span { display: block; margin-top: 1.25rem; max-width: 15rem; font-size: var(--t-m); line-height: 1.25; }
+.proof__to { align-self: start; margin-top: clamp(2.5rem, 6.5vw, 6rem); height: var(--line-w); background: var(--line); transform-origin: left; }
+.proof__small { margin-top: 3.5rem; max-width: 46rem; font-size: var(--t-s); color: var(--soft); }
+.proof__small a { margin-left: 0.6rem; }
 
 /* End */
 .end .split__agent { padding: clamp(4rem, 8vw, 8rem) 0 2.5rem; overflow: clip; }
@@ -241,52 +260,50 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
    stepping down the page. */
 @media (max-width: 800px) {
   :root { --strip: 1.75rem; --gutter: 1.25rem; --top-h: 3.5rem; }
-  .top { background: var(--agent); border-bottom: var(--line-w) solid var(--line); }
-  .top::after { display: none; }
-  .top__nav { color: var(--ink); gap: clamp(0.7rem, 4vw, 1.5rem); white-space: nowrap; }
+  .top__nav { gap: clamp(0.7rem, 4vw, 1.5rem); white-space: nowrap; }
+  /* Split sections (setup page, footer, 404): each half is its own row, the other side a strip. */
   .split { grid-template-columns: minmax(0, 1fr); background: none; }
   .split__agent, .split__world { padding-block: 4rem; }
   .split__agent { background: linear-gradient(270deg, var(--world) var(--strip), var(--line) var(--strip) calc(var(--strip) + var(--line-w)), var(--agent) calc(var(--strip) + var(--line-w))); padding-right: calc(var(--strip) + var(--line-w) + 1rem); }
   .split__world { background: linear-gradient(90deg, var(--agent) var(--strip), var(--line) var(--strip) calc(var(--strip) + var(--line-w)), var(--world) calc(var(--strip) + var(--line-w))); padding-left: calc(var(--strip) + var(--line-w) + 1rem); position: relative; }
   .split__agent + .split__world::before { content: ''; position: absolute; top: 0; left: var(--strip); right: var(--strip); height: var(--line-w); background: var(--line); }
   .split__line, .split__step { display: none; }
-  .hero { min-height: 0; }
   .lost { display: flex; flex-direction: column; }
   .lost .split__world { display: none; }
   .lost .lanes { flex: 1; padding-top: 2.5rem; }
-  .hero .split__agent { padding-block: 2.5rem 2rem; }
-  .hero .split__world { display: block; padding-block: 1.75rem 1.5rem; }
-  .hero .hero__world { font-size: 1.0625rem; }
-  .lanes, .try .lanes { --x: 42; --lane: 1.6rem; position: relative; background: linear-gradient(90deg, var(--agent) calc(var(--x) * 1%), var(--world) calc(var(--x) * 1%)); padding-block: 1.5rem; }
-  .lanes::before, .lanes::after { content: ''; position: absolute; z-index: 2; background: var(--line); }
-  .lanes::after { inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; }
-  .lanes::before { top: 0; left: calc(var(--x) * 1%); right: var(--strip); height: var(--line-w); }
+  /* Stages keep the line, a little right of the middle so the stopped calls have room. */
+  .stage { --x: 42 !important; }
+  .stage--how { --x: 64 !important; height: 16rem; }
+  .lanes { --lane: 1.6rem; }
+  .stage .lanes { padding-block: 3rem 1.5rem; }
   .lane { height: 4.9rem; }
   .lane[data-decision='allow'] { --w: 84; height: 3.1rem; }
   .lane[data-decision='allow'] b { left: calc(var(--x) * 1% + 0.75rem); }
   .lane__why { top: 100%; right: 0.35rem; translate: none; max-width: 8.75rem; white-space: normal; font-size: 0.8125rem; }
   .lane[data-decision='require_approval'] .lane__why { right: calc(50% + 0.6rem); }
   .lane[data-decision='allow'] .lane__why { top: 0.5rem; right: calc(100% + 1.6rem); }
+  .hero { min-height: 0; }
+  .hero__text { grid-template-columns: minmax(0, 1fr); padding-block: 2.5rem 2rem; }
+  .how__steps { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 1.5rem; }
+  .how__steps li { padding: 0.75rem 0 0.9rem; }
+  .how__call { font-size: 0.6875rem; padding: 0.6rem 0.7rem; }
+  .how__answer { white-space: normal; width: 12rem; }
+  .how__rule { white-space: normal; width: max-content; max-width: 68vw; text-align: center; }
+  .try__play { grid-template-columns: minmax(0, 1fr); }
+  .calls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lanes--run { min-height: 15rem; }
-  .try .split__agent, .try .split__world { padding-block: 3rem 2rem; }
-  .try .split__world { padding-top: 2rem; min-height: 15rem; }
-  .try .answer { gap: 0.6rem; }
-  .try .answer__why { font-size: 1.0625rem; }
+  .try .answer { min-height: 12rem; padding: 1.5rem 1.25rem; }
   .try .answer__call { display: none; }
-  .hero .lanes::before, .try .lanes::before { left: var(--strip); right: calc(100% - var(--x) * 1%); }
-  .try__note { padding: 2rem var(--gutter) 3rem; background: var(--agent); max-width: none; border-top: var(--line-w) solid var(--line); }
-  .can h2, .start__index { position: static; max-width: none; }
-  .can .split__agent { padding-block: 3rem; }
-  .can dl > div { grid-template-columns: minmax(0, 1fr); }
-  .rules { display: flex; flex-direction: column-reverse; }
-  .rules .split__world::before { display: none; }
-  .rules .split__agent { border-top: var(--line-w) solid var(--line); }
-  .proof__numbers b { font-size: 30vw; }
-  .proof__numbers { grid-template-columns: minmax(0, 1fr); gap: 3rem; }
-  .proof__speed { grid-column: 1; grid-template-columns: minmax(0, 1fr); background: linear-gradient(90deg, var(--agent) var(--strip), var(--line) var(--strip) calc(var(--strip) + var(--line-w)), var(--world) calc(var(--strip) + var(--line-w))); padding: 0 var(--gutter) 4rem calc(var(--strip) + var(--line-w) + 1rem); }
+  .can__list { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .rules { grid-template-columns: minmax(0, 1fr); }
+  .rules__source { position: static; }
+  .proof__numbers { grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr); gap: 1rem; }
+  .proof__numbers b { font-size: 26vw; }
+  .proof__numbers span { font-size: 1rem; }
   .end .split__agent { padding-inline: 0; padding-right: calc(var(--strip) + var(--line-w)); border-top: var(--line-w) solid var(--line); }
   .end .split__world { display: none; }
   .end__word { font-size: 34vw; padding-right: 0.065em; }
+  .start__index { position: static; max-width: none; }
   .start .split__agent { padding-block: 1.5rem; }
   .start__index ol { columns: 2; }
   .start .split__world { padding-top: 3rem; }
@@ -295,9 +312,13 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 
 /* The line draws itself down the page as you go, where the browser can do that by itself. */
 @supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) and (min-width: 801px) {
+  @media (prefers-reduced-motion: no-preference) {
     main .split:not(:first-child) .split__line { animation: draw linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
     main .split .split__step { animation: step linear both; animation-timeline: view(); animation-range: entry 0% entry 35%; }
+    main .stage:not(.stage--hero) .stage__line { animation: draw linear both; animation-timeline: view(); animation-range: entry 0% entry 80%; }
+    .can__list li::before { animation: grow linear both; animation-timeline: view(); animation-range: entry 20% entry 100%; }
+    .proof__to { animation: step linear both; animation-timeline: view(); animation-range: entry 30% cover 45%; }
+    @keyframes grow { from { scale: 0 1; } }
     @keyframes draw { from { scale: 1 0; } }
     @keyframes step { from { scale: 0 1; } }
   }

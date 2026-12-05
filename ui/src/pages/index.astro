@@ -4,29 +4,13 @@ import Copy from '../components/Copy.astro';
 import End from '../components/End.astro';
 import Lane from '../components/Lane.astro';
 import Lines from '../components/Lines.astro';
-import Split from '../components/Split.astro';
+import Stage from '../components/Stage.astro';
 import Base from '../layouts/Base.astro';
 import { answerWord, links, path, play, reasonFor, veto } from '../site';
 
 const hero = play(['lookup', 'refund-40', 'refund-250', 'refund-900', 'email-stranger']);
 const example = play(['refund-40', 'lookup', 'refund-40']);
-const last = example[example.length - 1];
-
-const can = [
-  ['Read the whole run', 'A rule can look back: refund only an order that was looked up first, stop the third identical call.'],
-  ['Say “ask a person”', 'Some calls are neither fine nor forbidden. Veto stops them and tells your app that a person has to decide. The approval step is yours to build.'],
-  ['Tell the agent why', 'A refused call comes back with the reason in words, so the model can fix its next step.'],
-  ['Decide by rule, not by guess', 'No AI model makes the decision. A rule looks at the call, the run so far and the clock, and nothing else.'],
-  ['Stay closed when something breaks', 'If a blocking rule hits an error, or the server can’t be reached, the tool does not run. You can choose otherwise.'],
-  ['Guard MCP tools', 'MCP is how many AI apps connect to their tools. Veto can stand in front of those too, and a demo server is included.'],
-  ['Remember across restarts', 'Keep runs in memory, or in Postgres so several servers can share them.'],
-];
-
-const sources: Record<string, string> = {};
-for (const chunk of starter.split(/\n(?=  - id: )/).slice(1)) {
-  sources[chunk.match(/- id: (\S+)/)![1]] = chunk.trimEnd().replace(/^ {2}/gm, '');
-}
-const plain: Record<string, string> = {
+const plainRule: Record<string, string> = {
   'refund-requires-order-lookup': 'Refund only an order that was looked up in this run.',
   'refund-amount-cap': 'Never refund more than 500.',
   'refund-amount-positive': 'A refund has to be more than zero.',
@@ -34,6 +18,30 @@ const plain: Record<string, string> = {
   'email-recipient-allowlist': 'Email one company address at a time, nobody else.',
   'repeat-call-loop': 'Stop the third identical call.',
 };
+// The explainer plays these three, with the answers the engine gave.
+const how = play(['lookup', 'refund-250', 'refund-900']).map((h) => ({
+  call: `${h.call.tool}(${Object.values(h.call.args).map((v) => JSON.stringify(v)).join(', ')})`,
+  decision: h.decision,
+  rule: plainRule[h.policies.find((p) => veto.policies.find((q) => q.id === p)?.effect === (h.decision === 'block' ? 'block' : 'require_approval')) ?? ''] ?? 'No rule stops it.',
+  reason: reasonFor(h.decision, h.policies),
+}));
+const last = example[example.length - 1];
+
+// Each one is short on purpose: a title and a few words.
+const can = [
+  ['Reads the whole run', 'Refund only after a lookup.'],
+  ['Asks a person', 'Some calls wait for a human.'],
+  ['Says why', 'The reason goes back to the model.'],
+  ['Rules, not guesses', 'No AI model decides.'],
+  ['Fails closed', 'By default, an error means the tool does not run.'],
+  ['Guards MCP tools', 'Sits in front of MCP servers too.'],
+];
+
+const sources: Record<string, string> = {};
+for (const chunk of starter.split(/\n(?=  - id: )/).slice(1)) {
+  sources[chunk.match(/- id: (\S+)/)![1]] = chunk.trimEnd().replace(/^ {2}/gm, '');
+}
+const plain = plainRule;
 // Easiest to read first. The order on the page only; Veto reports rules in file order.
 const order = ['refund-amount-cap', 'refund-amount-positive', 'refund-large-needs-approval', 'repeat-call-loop', 'refund-requires-order-lookup', 'email-recipient-allowlist'];
 const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -46,93 +54,112 @@ const n = (v: number) => v.toLocaleString('en-US');
   description="Veto checks every tool call your AI agent makes against rules you write, and answers allow, ask a person, or block, before the tool runs."
   current="home"
 >
-  <Split x={58} class="hero" label="What Veto is">
-    <Fragment slot="agent">
+  <section class="hero" aria-label="What Veto is">
+    <div class="hero__text">
       <h1>Say no before the tool runs.</h1>
-      <p class="lede">Veto sits between your AI agent and its tools. It checks every call against rules you write, and answers: allow, ask a person, or block.</p>
-      <div class="hero__do">
-        <a class="button" href={path('start/')}><span>Set it up</span></a>
-        <Copy text="pip install veto-guard" />
+      <div class="hero__side">
+        <p class="lede">Veto checks each tool call your AI agent makes, before it runs. Allow, ask a person, or block.</p>
+        <div class="hero__do">
+          <a class="button" href={path('start/')}><span>Set it up</span></a>
+          <Copy text="pip install veto-guard" />
+        </div>
       </div>
-      <p class="hero__note">The Python package for your agent. It talks to a small server you run.</p>
-    </Fragment>
-    <p slot="world" class="hero__world">On this side: refunds, emails, your database. Only what crosses the line happens.</p>
-    <ul class="lanes lanes--hero" data-hero aria-label="Five calls an agent made, and Veto’s answers">
-      {hero.map((h) => <Lane word={h.call.ask} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
-    </ul>
-  </Split>
-
-  <Split x={50} from={58} id="try" class="try" label="Try it">
-    <Fragment slot="agent">
-      <h2>Now you be the agent</h2>
-      <p>Make a few calls. Try a refund before you look up the order, then after. Veto remembers every call in a run, which is one conversation or task.</p>
-      <div class="calls" data-calls>
-        {veto.calls.map((c) => (
-          <button type="button" class="call" data-call={c.id} disabled>
-            <span>{c.ask}</span>
-          </button>
-        ))}
-      </div>
-      <button type="button" class="again" data-again hidden>Start a new run</button>
-      <noscript><p>The buttons need JavaScript. Below is a finished run.</p></noscript>
-    </Fragment>
-    <div slot="world" class="answer" data-answer aria-live="polite">
-      <p class="answer__tag">An example run, until you make a call</p>
-      <p class="answer__word">{answerWord[last.decision]}</p>
-      <p class="answer__why">The same refund was blocked a moment earlier. Then the order was looked up.</p>
-      <code class="answer__call">{last.call.tool}({Object.entries(last.call.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})</code>
     </div>
-    <ol class="lanes lanes--run" data-run aria-label="Calls in this run">
-      {example.map((h) => <Lane word={h.call.ask} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
+    <Stage x={58} class="stage--hero">
+      <ul class="lanes lanes--hero" data-hero aria-label="Five calls an agent made, and Veto’s answers">
+        {hero.map((h) => <Lane word={h.call.ask} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
+      </ul>
+    </Stage>
+  </section>
+
+  <section id="how" class="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <ol class="how__steps" data-how-steps>
+      <li>Your agent calls a tool.</li>
+      <li>Veto checks your rules.</li>
+      <li>It answers, and says why.</li>
     </ol>
-    <template data-lane><Lane word="" decision="allow" /></template>
-    <p class="try__note">These answers were computed ahead of time by Veto’s own engine, with the rules below. Nothing you press is sent anywhere.</p>
-  </Split>
+    <p class="sr">For example: {how.map((h) => `${h.call} is ${answerWord[h.decision].toLowerCase()}${h.reason && `, ${h.reason}`}`).join('; ')}.</p>
+    <Stage x={50} class="stage--how">
+      <div class="how__scene" data-how={JSON.stringify(how)} aria-hidden="true">
+        <code class="how__call" data-how-call>{how[2].call}</code>
+        <p class="how__rule" data-how-rule>{how[2].rule}</p>
+        <p class="how__answer" data-how-answer data-decision={how[2].decision}><b>{answerWord[how[2].decision]}</b> <span>{how[2].reason}</span></p>
+      </div>
+    </Stage>
+  </section>
 
-  <Split x={30} from={50} id="can" class="can">
-    <h2 slot="agent">What it can do</h2>
-    <dl slot="world">
-      {can.map(([name, what]) => <div><dt>{name}</dt><dd>{what}</dd></div>)}
-    </dl>
-  </Split>
-
-  <Split x={60} from={30} id="rules" class="rules">
-    <div slot="agent" class="rules__source">
-      <p id="rules-source-label">The rule, exactly as Veto reads it</p>
-      {rules.map((p, i) => (
-        <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><Lines text={sources[p.id]} /></pre>
-      ))}
-      <p>And the one line that puts Veto in front of your tool</p>
-      <pre class="rules__guard" tabindex="0" aria-label="Python"><Lines text={guard} /></pre>
+  <section id="try" class="try" aria-labelledby="try-title">
+    <div class="try__head">
+      <h2 id="try-title">Now you be the agent</h2>
+      <p>Make calls. Try a refund before and after looking up the order.</p>
     </div>
-    <div slot="world">
-      <h2>Rules you can read</h2>
-      <p>A rule is a few lines in a text file. These six come with Veto. Change them, or write your own.</p>
+    <div class="try__play">
+      <div>
+        <div class="calls" data-calls>
+          {veto.calls.map((c) => (
+            <button type="button" class="call" data-call={c.id} disabled>
+              <span>{c.ask}<code aria-hidden="true">{c.tool}</code></span>
+            </button>
+          ))}
+        </div>
+        <button type="button" class="again" data-again hidden>Start a new run</button>
+        <noscript><p>The buttons need JavaScript. Below is a finished run.</p></noscript>
+      </div>
+      <div class="answer" data-answer aria-live="polite">
+        <p class="answer__tag">An example run, until you make a call</p>
+        <p class="answer__word">{answerWord[last.decision]}</p>
+        <p class="answer__why">The same refund was blocked a moment earlier. Then the order was looked up.</p>
+        <code class="answer__call">{last.call.tool}({Object.entries(last.call.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})</code>
+      </div>
+    </div>
+    <Stage x={50} class="stage--run">
+      <ol class="lanes lanes--run" data-run aria-label="Calls in this run">
+        {example.map((h) => <Lane word={h.call.ask} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
+      </ol>
+    </Stage>
+    <template data-lane><Lane word="" decision="allow" /></template>
+    <p class="try__note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
+  </section>
+
+  <section id="can" class="can" aria-labelledby="can-title">
+    <h2 id="can-title">What it can do</h2>
+    <ul class="can__list">
+      {can.map(([name, what]) => <li><h3>{name}</h3><p>{what}</p></li>)}
+    </ul>
+  </section>
+
+  <section id="rules" class="rules" aria-labelledby="rules-title">
+    <div class="rules__pick">
+      <h2 id="rules-title">Rules you can read</h2>
+      <p>A few lines of YAML each. Six come with Veto.</p>
       <ul class="rules__list">
         {rules.map((p, i) => (
           <li><button type="button" data-rule={p.id} aria-controls={`rule-${p.id}`} aria-pressed={i === 0 ? 'true' : 'false'}><span>{plain[p.id]}</span></button></li>
         ))}
       </ul>
     </div>
-  </Split>
+    <div class="rules__source">
+      <p id="rules-source-label">The rule, exactly as Veto reads it</p>
+      {rules.map((p, i) => (
+        <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><Lines text={sources[p.id]} /></pre>
+      ))}
+      <p>And the one line that guards your tool</p>
+      <pre class="rules__guard" tabindex="0" aria-label="Python"><Lines text={guard} /></pre>
+    </div>
+  </section>
 
-  <Split x={40} from={60} id="proof" class="proof">
-    <div slot="agent">
-      <h2>We tried to get past it</h2>
-      <p>We made {r.before.calls} test calls, each labeled with the answer it should get. On the first full run, {r.before.missed} unsafe calls got across: refunds of zero or less, and emails with an outsider hidden in a list or in bcc.</p>
-      <p>We fixed the rules, ran it again, and have added {r.calls - r.before.calls} calls since. Every change pushed to Veto is now tested against all {r.calls}.</p>
-      <p class="proof__caveat">We chose these test calls ourselves. They show the rules catch what we thought of, not everything. <a class="inline" href={links.evals}>Read the full test log</a></p>
+  <section id="proof" class="proof" aria-labelledby="proof-title">
+    <h2 id="proof-title">We tried to get past it</h2>
+    <div class="proof__numbers">
+      <p><b>{r.before.missed}</b><span>unsafe calls got past on the first test run</span></p>
+      <p class="proof__to" aria-hidden="true"></p>
+      <p><b data-count-from={r.before.missed}>{r.mismatches}</b><span>wrong answers in {r.calls} test calls now</span></p>
     </div>
-    <div slot="world" class="proof__numbers">
-      <p><b>{r.before.missed}</b><span>unsafe calls got across on the first run</span></p>
-      <p><b>{r.mismatches}</b><span>wrong answers in {r.calls} calls today</span></p>
-    </div>
-    <div class="proof__speed">
-      <p>It is quick, too. One server on a laptop, keeping runs in memory, handled {n(r.load_rps)} requests a second and answered 99% of checks in {r.load_p99_ms} ms or less. <a class="inline" href={links.benchmarks}>See how we measured</a></p>
-    </div>
-  </Split>
+    <p class="proof__small">One laptop server, runs in memory: {n(r.load_rps)} requests a second, 99% answered in {r.load_p99_ms} ms or less. We wrote the test calls ourselves. <a class="inline" href={links.evals}>Test log</a> <a class="inline" href={links.benchmarks}>Benchmarks</a></p>
+  </section>
 
-  <End slot="after" from={40} next={{ label: 'Set it up', href: 'start/' }} />
+  <End slot="after" from={76} next={{ label: 'Set it up', href: 'start/' }} />
   <script>
     import '../motion';
   </script>
