@@ -409,3 +409,11 @@ Only real measurements, with the command, date and hardware.
   - a 30-second screen recording, which is yours
   - the page has not run on GitHub Pages yet, only locally under the same `/Veto/` path
 
+### 2026-12-05: Calmer look for the product page (`feat/demo-ui`)
+
+- Your call: keep the animations, the demo and the setup guide, but drop the loud pink and green and the oversized type.
+- Colors: two quiet neutral halves (warm off-white, cool grey) and a softer red line. Text is dark on both sides, and code blocks stay dark. The palette is recorded in `ui/DESIGN.md`.
+- Type: headings, call lanes, the proof numbers and the closing word are all smaller and lighter.
+- The share image (`ui/public/og.png`) and the favicon were redrawn to match.
+- Checked: 9 of 9 browser tests, 11 of 11 page-data and snippet tests, 0 accessibility violations from axe on the home and setup pages, no sideways overflow. No outside critic scored this version.
+
