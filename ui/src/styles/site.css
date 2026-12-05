@@ -14,13 +14,13 @@
 }
 
 :root {
-  --agent: #f4f3ef;
-  --world: #e2e5e3;
-  --world-deep: #1f2427;
-  --ink: #1f2427;
-  --muted: #4d5b61;
-  --pale: #ecedea;
-  --line: #d4442e;
+  --agent: #e3e8f5;
+  --world: #1e2c6b;
+  --world-deep: #141f4f;
+  --ink: #131a3d;
+  --muted: #a9b8ef;
+  --pale: #eef1fb;
+  --line: #ff5a34;
   --line-w: clamp(4px, 0.4vw, 6px);
   --gutter: clamp(1.25rem, 3vw, 3.5rem);
   --top-h: 4rem;
@@ -30,7 +30,7 @@
   --t-body: clamp(1rem, 0.97rem + 0.15vw, 1.0625rem);
   --t-s: 0.9375rem;
   --lane: clamp(1.6rem, 0.9rem + 2.4vw, 3.25rem);
-  --rule: #cdd2d0;
+  --rule: #b8c3e0;
   --out: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: light;
 }
@@ -66,7 +66,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .top::after { content: ''; position: absolute; inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; background: var(--line); }
 .top__name { margin-left: var(--gutter); font-size: 1.5rem; font-weight: 740; letter-spacing: -0.04em; line-height: 1; padding: 0.5rem 0; transition: font-stretch 0.45s var(--out); }
 .top__name:hover { font-stretch: 125%; }
-.top__nav { display: flex; gap: clamp(1rem, 2vw, 2.25rem); justify-content: flex-end; padding-right: var(--gutter); color: var(--ink); font-size: var(--t-s); font-weight: 520; }
+.top__nav { display: flex; gap: clamp(1rem, 2vw, 2.25rem); justify-content: flex-end; padding-right: var(--gutter); color: var(--pale); font-size: var(--t-s); font-weight: 520; }
 
 /* Links draw a short piece of line. */
 .link { position: relative; display: inline-block; padding: 0.45rem 0; }
@@ -81,7 +81,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 /* The two sides and the line. */
 .split { position: relative; display: grid; grid-template-columns: calc(var(--x) * 1%) minmax(0, 1fr); background: linear-gradient(90deg, var(--agent) calc(var(--x) * 1%), var(--world) calc(var(--x) * 1%)); }
 .split__agent, .split__world { padding: clamp(5rem, 9vw, 9rem) var(--gutter); min-width: 0; }
-.split__world { color: var(--ink); }
+.split__world { color: var(--pale); }
 .split__line { position: absolute; z-index: 2; inset: 0 auto 0 calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; background: var(--line); transform-origin: top; }
 .split__step { position: absolute; z-index: 2; top: 0; left: calc(var(--step-left) * 1%); width: calc(var(--step-width) * 1% + var(--line-w)); height: var(--line-w); translate: calc(var(--line-w) / -2) -50%; background: var(--line); }
 
@@ -90,7 +90,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .button::before { content: ''; position: absolute; inset: 0; background: var(--world); border-right: var(--line-w) solid var(--line); translate: -101% 0; transition: translate 0.5s var(--out); }
 .button span { position: relative; transition: translate 0.5s var(--out), color 0.3s; }
 .button:hover::before { translate: 0 0; }
-.button:hover span { translate: -0.3rem 0; color: var(--ink); }
+.button:hover span { translate: -0.3rem 0; }
 .button:active { scale: 0.98; }
 .copy { display: flex; align-items: center; min-height: 3.25rem; border: 1px solid var(--ink); }
 .copy code { padding: 0 1rem; font-size: 0.875rem; white-space: nowrap; }
@@ -193,7 +193,7 @@ code, pre { font-family: 'Martian Mono', ui-monospace, monospace; font-stretch: 
 .proof__numbers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 2rem; align-content: start; }
 .proof__numbers b { display: block; font-size: clamp(5rem, 13vw, 12rem); font-weight: 680; line-height: 0.74; letter-spacing: -0.07em; margin-left: -0.05em; font-variant-numeric: lining-nums; font-stretch: 85%; }
 .proof__numbers span { display: block; margin-top: 2rem; max-width: 14rem; font-size: var(--t-m); line-height: 1.25; }
-.proof__speed { grid-column: 2; color: var(--ink); padding: 0 var(--gutter) clamp(5rem, 9vw, 9rem); }
+.proof__speed { grid-column: 2; color: var(--pale); padding: 0 var(--gutter) clamp(5rem, 9vw, 9rem); }
 .proof__speed p { font-size: var(--t-m); line-height: 1.35; }
 
 /* End */
