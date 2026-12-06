@@ -224,8 +224,9 @@ function proof() {
     o.disconnect();
     const first = bars[0];
     gsap.fromTo(first, { '--v': 0 }, { '--v': 1, duration: 1, ease: 'power3.out' });
-    gsap.to(n, { v: to, duration: 1.4, delay: 0.6, ease: 'power2.inOut', onUpdate: () => (b.textContent = String(Math.round(n.v))) });
-  }, { threshold: 0.5 }).observe(b);
+    // Quick, and only once the whole number is in view, so no one reads a number in between.
+    gsap.to(n, { v: to, duration: 0.6, delay: 0.2, ease: 'power2.out', onUpdate: () => (b.textContent = String(Math.round(n.v))) });
+  }, { threshold: 1 }).observe(b);
 }
 
 /** Mark the step being read in the setup page's index. */
