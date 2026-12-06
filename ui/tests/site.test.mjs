@@ -182,6 +182,37 @@ test('on a phone, the menu reaches every section and closes after a pick', async
   await close();
 });
 
+const background = (page) => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+
+test('the page follows the system theme, and a choice of light or dark is kept', async () => {
+  const { page, close } = await open('/Veto/', { colorScheme: 'dark' });
+  assert.equal(await background(page), 'rgb(10, 14, 28)');
+  assert.equal(await page.getAttribute('[data-theme-toggle]', 'aria-pressed'), 'true');
+  await page.click('[data-theme-toggle]');
+  await page.waitForTimeout(50); // the reduced-motion transition is one frame
+  assert.equal(await background(page), 'rgb(255, 255, 255)');
+  assert.equal(await page.getAttribute('[data-theme-toggle]', 'aria-pressed'), 'false');
+  await page.goto(`${origin}/Veto/start/`);
+  assert.equal(await background(page), 'rgb(255, 255, 255)', 'the choice carries to the next page');
+  await close();
+});
+
+test('text is readable in both themes', async () => {
+  const axe = await readFile(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
+  for (const colorScheme of ['light', 'dark']) {
+    for (const path of ['/Veto/', '/Veto/start/', '/Veto/no/such/page/']) {
+      const { page, close } = await open(path, { colorScheme });
+      await page.addScriptTag({ content: axe });
+      const bad = await page.evaluate(async () => {
+        const r = await window.axe.run(document, { runOnly: ['color-contrast'] });
+        return r.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.any[0]?.message}`));
+      });
+      assert.deepEqual(bad, [], `${colorScheme} ${path}`);
+      await close();
+    }
+  }
+});
+
 test('the setup page marks the step being read', async () => {
   const { page, close } = await open('/Veto/start/');
   for (const id of ['guard', 'test', 'mcp']) {
