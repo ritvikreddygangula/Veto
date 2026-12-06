@@ -50,3 +50,15 @@ export function reasonFor(decision: Decision, policies: string[]) {
   const id = policies.find((p) => veto.policies.find((q) => q.id === p)?.effect === effect);
   return id ? shortReason[id] : '';
 }
+
+/** A call the way an agent writes it: issue_refund("A-1001", 900). */
+export function signature(call: { tool: string; args: Record<string, unknown> }) {
+  return `${call.tool}(${Object.values(call.args).map((v) => JSON.stringify(v)).join(', ')})`;
+}
+
+// The argument that decides the answer, so a call fits on its side of the line.
+const keyArg: Record<string, string> = { lookup_order: 'order_id', issue_refund: 'amount', send_email: 'to' };
+export function short(call: { tool: string; args: Record<string, unknown> }) {
+  const k = keyArg[call.tool];
+  return k && k in call.args ? `${call.tool}(${JSON.stringify(call.args[k])})` : signature(call);
+}
