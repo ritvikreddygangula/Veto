@@ -49,6 +49,21 @@ async function open(path = '/Veto/', options = {}) {
   return { page, problems, close: () => context.close() };
 }
 
+// Which side of the line a row's call is drawn on: left is blocked, across it is waiting, right is allowed.
+function side(row) {
+  const call = row.querySelector('.row__call').getBoundingClientRect();
+  const line = row.querySelector('.row__line').getBoundingClientRect();
+  return call.right <= line.left + 0.5 ? 'block' : call.left >= line.right - 0.5 ? 'allow' : 'require_approval';
+}
+
+test('every example row is drawn where its answer says', async () => {
+  const { page, close } = await open();
+  for (const row of await page.locator('.row').all()) {
+    assert.equal(await row.evaluate(side), await row.getAttribute('data-decision'), await row.locator('.sr').textContent());
+  }
+  await close();
+});
+
 test('the demo gives the answers the engine gave', async () => {
   const { page, problems, close } = await open();
   const ids = veto.calls.map((c) => c.id);
@@ -60,26 +75,21 @@ test('the demo gives the answers the engine gave', async () => {
     const want = veto.demo.answers[veto.demo.states[counts.join('')][c]];
     counts[c] = Math.min(counts[c] + 1, 2);
     await page.click(`[data-call="${id}"]`);
-    const lane = page.locator('[data-run] .lane').last();
-    assert.equal(await lane.getAttribute('data-decision'), want.decision, id);
+    const row = page.locator('[data-run] .row').last();
+    assert.equal(await row.getAttribute('data-decision'), want.decision, id);
     assert.equal(await page.textContent('.answer__word'), WORD[want.decision]);
+    assert.equal(await row.locator('.row__out b').textContent(), WORD[want.decision]);
     for (const p of want.policies) {
       const { message } = veto.policies.find((q) => q.id === p);
       assert.ok((await page.textContent('.answer__why')).includes(message), message);
     }
-    // Where the word is has to say the same thing.
-    const at = await lane.evaluate((el) => {
-      const box = el.querySelector('b').getBoundingClientRect();
-      const row = el.getBoundingClientRect();
-      const line = row.left + (row.width * parseFloat(getComputedStyle(el).getPropertyValue('--x'))) / 100;
-      return box.right <= line ? 'block' : box.left >= line ? 'allow' : 'require_approval';
-    });
-    assert.equal(at, want.decision, `${id} is drawn on the wrong side of the line`);
+    // Where the call ends up has to say the same thing.
+    assert.equal(await row.evaluate(side), want.decision, `${id} is drawn on the wrong side of the line`);
     seen.add(want.decision);
   }
   assert.equal(seen.size, 3);
   await page.click('[data-again]');
-  assert.equal(await page.locator('[data-run] .lane').count(), 0);
+  assert.equal(await page.locator('[data-run] .row').count(), 0);
   await page.click('[data-call="refund-40"]');
   assert.equal(await page.textContent('.answer__word'), 'Blocked');
   assert.deepEqual(problems, []);
@@ -108,8 +118,9 @@ test('each rule shows its own source', async () => {
 
 test('everything is there without JavaScript', async () => {
   const { page, close } = await open('/Veto/', { javaScriptEnabled: false });
-  assert.equal(await page.locator('[data-run] .lane').count(), 3);
-  assert.equal(await page.locator('.lanes--hero b').first().isVisible(), true);
+  assert.equal(await page.locator('[data-run] .row').count(), 3);
+  assert.equal(await page.locator('.panel--run .row__out b').first().isVisible(), true);
+  assert.equal(await page.locator('.panel--run .row__call').first().isVisible(), true);
   for (const heading of ['Now you be the agent', 'What it can do', 'Rules you can read', 'We tried to get past it']) {
     assert.equal(await page.getByRole('heading', { name: heading }).isVisible(), true, heading);
   }
@@ -123,19 +134,20 @@ test('nothing runs off the page at any width, and every word stays readable', as
     const { overflow, wide, cut } = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
       wide: [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`).slice(0, 8),
-      cut: [...document.querySelectorAll('.lane b, .lane__why')].filter((b) => {
+      cut: [...document.querySelectorAll('.row__out')].filter((b) => {
         const r = b.getBoundingClientRect();
         return r.left < 0 || r.right > innerWidth;
       }).map((b) => b.textContent),
     }));
     assert.ok(overflow <= 0, `${width}px scrolls sideways by ${overflow}: ${wide.join(', ')}`);
     assert.deepEqual(cut, [], `cut off at ${width}px`);
-    const under = await page.evaluate(() => [...document.querySelectorAll('.lane__why')].filter((why) => {
-      const row = why.closest('.lane');
-      const line = row.getBoundingClientRect().left + (row.offsetWidth * parseFloat(getComputedStyle(row).getPropertyValue('--x'))) / 100;
-      return why.getBoundingClientRect().right > line - 4;
-    }).map((why) => why.textContent));
-    assert.deepEqual(under, [], `answers run under the line at ${width}px`);
+    // A call is drawn inside a strip that clips; none may be cut by its edges.
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('.row__call')].filter((call) => {
+      const r = call.getBoundingClientRect();
+      const t = call.closest('.row__track').getBoundingClientRect();
+      return r.left < t.left - 0.5 || r.right > t.right + 0.5 || call.scrollWidth > call.clientWidth;
+    }).map((call) => call.textContent));
+    assert.deepEqual(clipped, [], `calls cut off at ${width}px`);
     await page.goto(`${origin}/Veto/start/`);
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `setup page at ${width}px`);
     await close();
@@ -145,7 +157,7 @@ test('nothing runs off the page at any width, and every word stays readable', as
 test('going from page to page is wiped in by the line, both ways', async () => {
   const { page, problems, close } = await open('/Veto/', { reducedMotion: 'no-preference' });
   await page.addInitScript(() => addEventListener('pagereveal', (e) => { window.wiped = Boolean(e.viewTransition); }));
-  for (const [selector, path] of [['.hero .button', '/Veto/start/'], ['.top__name', '/Veto/'], ['.top__nav a:nth-child(2)', '/Veto/start/']]) {
+  for (const [selector, path] of [['.hero .button', '/Veto/start/'], ['.top__name', '/Veto/'], ['.top__cta', '/Veto/start/']]) {
     await page.click(selector);
     await page.waitForURL(origin + path);
     await page.waitForTimeout(900);
@@ -168,7 +180,7 @@ test('the setup page marks the step being read', async () => {
 test('the first screen shows every example call on common laptop sizes', async () => {
   for (const [width, height] of [[1280, 640], [1366, 768], [1440, 900], [1920, 1080]]) {
     const { page, close } = await open('/Veto/', { viewport: { width, height } });
-    const bottom = await page.locator('.lanes--hero .lane').last().evaluate((el) => el.getBoundingClientRect().bottom);
+    const bottom = await page.locator('.panel--run .row').last().evaluate((el) => el.getBoundingClientRect().bottom);
     assert.ok(bottom <= height, `last call ends at ${Math.round(bottom)} on ${width}x${height}`);
     await close();
   }
