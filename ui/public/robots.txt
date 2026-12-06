@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://ritvikreddygangula.github.io/Veto/sitemap-index.xml
+Sitemap: https://veto.ritvikreddy.dev/sitemap-index.xml

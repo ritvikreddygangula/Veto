@@ -1,4 +1,4 @@
-// The built site in a real browser, served the way GitHub Pages serves it: under /Veto/, with
+// The built site in a real browser, served the way Cloudflare serves it: from the root, with
 // 404.html for anything missing. Run `npm run build` first.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ let server, browser, origin;
 before(async () => {
   server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
-    const inside = pathname.startsWith('/Veto/') ? normalize(pathname.slice(6)) : '..';
+    const inside = normalize(decodeURIComponent(pathname).slice(1) || '.');
     try {
       if (inside.startsWith('..')) throw new Error('outside the site');
       const file = join(dist, inside === '.' || inside.endsWith('/') ? join(inside, 'index.html') : inside);
@@ -38,7 +38,7 @@ after(async () => {
   server?.close();
 });
 
-async function open(path = '/Veto/', options = {}) {
+async function open(path = '/', options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
   const page = await context.newPage();
   const problems = [];
@@ -117,7 +117,7 @@ test('each rule shows its own source', async () => {
 });
 
 test('everything is there without JavaScript', async () => {
-  const { page, close } = await open('/Veto/', { javaScriptEnabled: false });
+  const { page, close } = await open('/', { javaScriptEnabled: false });
   assert.equal(await page.locator('[data-run] .row').count(), 3);
   assert.equal(await page.locator('.panel--run .row__out b').first().isVisible(), true);
   assert.equal(await page.locator('.panel--run .row__call').first().isVisible(), true);
@@ -129,7 +129,7 @@ test('everything is there without JavaScript', async () => {
 
 test('nothing runs off the page at any width, and every word stays readable', async () => {
   for (const width of [360, 390, 600, 800, 801, 1024, 1280, 1920]) {
-    const { page, close } = await open('/Veto/', { viewport: { width, height: 800 } });
+    const { page, close } = await open('/', { viewport: { width, height: 800 } });
     for (const { id } of veto.calls) await page.click(`[data-call="${id}"]`);
     const { overflow, wide, cut } = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
@@ -148,16 +148,16 @@ test('nothing runs off the page at any width, and every word stays readable', as
       return r.left < t.left - 0.5 || r.right > t.right + 0.5 || call.scrollWidth > call.clientWidth;
     }).map((call) => call.textContent));
     assert.deepEqual(clipped, [], `calls cut off at ${width}px`);
-    await page.goto(`${origin}/Veto/start/`);
+    await page.goto(`${origin}/start/`);
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `setup page at ${width}px`);
     await close();
   }
 });
 
 test('going from page to page is wiped in by the line, both ways', async () => {
-  const { page, problems, close } = await open('/Veto/', { reducedMotion: 'no-preference' });
+  const { page, problems, close } = await open('/', { reducedMotion: 'no-preference' });
   await page.addInitScript(() => addEventListener('pagereveal', (e) => { window.wiped = Boolean(e.viewTransition); }));
-  for (const [selector, path] of [['.hero .button', '/Veto/start/'], ['.top__name', '/Veto/'], ['.top__cta', '/Veto/start/']]) {
+  for (const [selector, path] of [['.hero .button', '/start/'], ['.top__name', '/'], ['.top__cta', '/start/']]) {
     await page.click(selector);
     await page.waitForURL(origin + path);
     await page.waitForTimeout(900);
@@ -168,7 +168,7 @@ test('going from page to page is wiped in by the line, both ways', async () => {
 });
 
 test('on a phone, the menu reaches every section and closes after a pick', async () => {
-  const { page, close } = await open('/Veto/', { viewport: { width: 390, height: 844 } });
+  const { page, close } = await open('/', { viewport: { width: 390, height: 844 } });
   assert.equal(await page.locator('.top__nav').isVisible(), false);
   await page.click('[data-menu] summary');
   const links = page.locator('[data-menu] nav a');
@@ -185,14 +185,14 @@ test('on a phone, the menu reaches every section and closes after a pick', async
 const background = (page) => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
 
 test('the page follows the system theme, and a choice of light or dark is kept', async () => {
-  const { page, close } = await open('/Veto/', { colorScheme: 'dark' });
+  const { page, close } = await open('/', { colorScheme: 'dark' });
   assert.equal(await background(page), 'rgb(10, 14, 28)');
   assert.equal(await page.getAttribute('[data-theme-toggle]', 'aria-pressed'), 'true');
   await page.click('[data-theme-toggle]');
   await page.waitForTimeout(50); // the reduced-motion transition is one frame
   assert.equal(await background(page), 'rgb(255, 255, 255)');
   assert.equal(await page.getAttribute('[data-theme-toggle]', 'aria-pressed'), 'false');
-  await page.goto(`${origin}/Veto/start/`);
+  await page.goto(`${origin}/start/`);
   assert.equal(await background(page), 'rgb(255, 255, 255)', 'the choice carries to the next page');
   await close();
 });
@@ -200,7 +200,7 @@ test('the page follows the system theme, and a choice of light or dark is kept',
 test('text is readable in both themes', async () => {
   const axe = await readFile(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
   for (const colorScheme of ['light', 'dark']) {
-    for (const path of ['/Veto/', '/Veto/start/', '/Veto/no/such/page/']) {
+    for (const path of ['/', '/start/', '/no/such/page/']) {
       const { page, close } = await open(path, { colorScheme });
       await page.addScriptTag({ content: axe });
       const bad = await page.evaluate(async () => {
@@ -214,7 +214,7 @@ test('text is readable in both themes', async () => {
 });
 
 test('the setup page marks the step being read', async () => {
-  const { page, close } = await open('/Veto/start/');
+  const { page, close } = await open('/start/');
   for (const id of ['guard', 'test', 'mcp']) {
     await page.evaluate((x) => document.getElementById(x).scrollIntoView(), id);
     await page.waitForSelector(`[data-step][href="#${id}"][aria-current="step"]`, { timeout: 2000 });
@@ -225,7 +225,7 @@ test('the setup page marks the step being read', async () => {
 
 test('the first screen shows every example call on common laptop sizes', async () => {
   for (const [width, height] of [[1280, 640], [1366, 768], [1440, 900], [1920, 1080]]) {
-    const { page, close } = await open('/Veto/', { viewport: { width, height } });
+    const { page, close } = await open('/', { viewport: { width, height } });
     const bottom = await page.locator('.panel--run .row').last().evaluate((el) => el.getBoundingClientRect().bottom);
     assert.ok(bottom <= height, `last call ends at ${Math.round(bottom)} on ${width}x${height}`);
     await close();
@@ -234,7 +234,7 @@ test('the first screen shows every example call on common laptop sizes', async (
 
 test('every link inside the site leads somewhere, and a missing page says so', async () => {
   const { page, close } = await open();
-  for (const from of ['/Veto/', '/Veto/start/', '/Veto/no/such/page/']) {
+  for (const from of ['/', '/start/', '/no/such/page/']) {
     const response = await page.goto(origin + from);
     assert.equal(response.status(), from.includes('no/such') ? 404 : 200);
     const hrefs = await page.$$eval('a[href], link[href]', (as) => as.map((a) => a.href));

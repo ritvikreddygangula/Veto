@@ -1,6 +1,6 @@
-# The product page (ui/), published to https://ritvikreddygangula.github.io/Veto/.
-# Pull requests build and test it. Only main publishes it.
-# One-time setup: repo Settings, Pages, Source: "GitHub Actions".
+# The product page (ui/), published to https://veto.ritvikreddy.dev on Cloudflare.
+# Pull requests build and test it. Only main publishes it, and only the files that were tested.
+# One-time setup: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (see PROGRESS.md).
 name: site
 
 on:
@@ -36,20 +36,28 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-artifact@v4
         with:
+          name: site
           path: ui/dist
+          if-no-files-found: error
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    permissions:
-      pages: write
-      id-token: write
+      name: cloudflare
+      url: https://veto.ritvikreddy.dev
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: ui/dist
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: ui
+          command: deploy

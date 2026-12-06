@@ -1,0 +1,17 @@
+// The product page on Cloudflare: static files only, served at veto.ritvikreddy.dev.
+// Deployed by .github/workflows/site.yml from main, after the tests pass.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "veto-site",
+  "compatibility_date": "2026-12-06",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  // Cloudflare makes the DNS record and the certificate for this name on deploy.
+  "routes": [{ "pattern": "veto.ritvikreddy.dev", "custom_domain": true }],
+  // One address only, so search engines and links don't split between two.
+  "workers_dev": false,
+  "preview_urls": false
+}
