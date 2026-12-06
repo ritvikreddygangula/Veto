@@ -36,3 +36,4 @@ loadtest/results/
 ui/node_modules/
 ui/.astro/
 ui/.shots/
+ui/.jury/
