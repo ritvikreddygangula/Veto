@@ -1,10 +1,11 @@
 ---
 import '../styles/site.css';
 import archivo from '../fonts/archivo-100_900-normal.woff2?url';
+import newsreader from '../fonts/newsreader-200_800-normal.woff2?url';
 import { links, path } from '../site';
 
-interface Props { title: string; description: string; current?: 'home' | 'start' | 'none'; x?: number }
-const { title, description, current = 'none', x = 58 } = Astro.props;
+interface Props { title: string; description: string; current?: 'home' | 'start' | 'none' }
+const { title, description, current = 'none' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const og = new URL(path('og.png'), Astro.site);
 const ld = {
@@ -28,7 +29,8 @@ const ld = {
     <link rel="icon" type="image/svg+xml" href={path('favicon.svg')} />
     <link rel="sitemap" href={path('sitemap-index.xml')} />
     <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
-    <meta name="theme-color" content="#e3e8f5" />
+    <link rel="preload" href={newsreader} as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#ffffff" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Veto" />
     <meta property="og:title" content={title} />
@@ -37,7 +39,7 @@ const ld = {
     <meta property="og:image" content={og} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Say no before the tool runs. Calls stopped at a red line between an agent's side and the real world." />
+    <meta property="og:image:alt" content="Say no before the tool runs. A live run of an agent's tool calls, each one stopped at, waiting on, or past Veto's line." />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={JSON.stringify(ld)} />
     <style is:inline>
@@ -56,13 +58,16 @@ const ld = {
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="top" style={`--x:${x}`} data-top>
-      <a class="top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}>Veto</a>
+    <header class="top" data-top>
+      <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
       <nav class="top__nav" aria-label="Main">
+        <a class="link" href={path('#how')}>How it works</a>
         <a class="link" href={path('#try')}>Try it</a>
-        <a class="link" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}>Set it up</a>
+        <a class="link" href={path('#rules')}>Rules</a>
+        <a class="link" href={path('#proof')}>Proof</a>
         <a class="link" href={links.github}>GitHub</a>
       </nav>
+      <a class="button button--small top__cta" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}><span>Set it up</span></a>
     </header>
     <main id="main" tabindex="-1"><slot /></main>
     <slot name="after" />

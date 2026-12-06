@@ -1,7 +1,6 @@
 ---
 import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
-import Split from '../components/Split.astro';
 import Base from '../layouts/Base.astro';
 import { links } from '../site';
 
@@ -97,13 +96,12 @@ uv run veto serve --store postgres \\
   title="Set up Veto in a few minutes"
   description="Run the Veto server, guard a Python tool with one line, write your first rule and test it. Then add Postgres or put Veto in front of MCP tools."
   current="start"
-  x={27}
 >
-  <Split x={27} class="start" label="Set it up">
-    <nav slot="agent" class="start__index" aria-label="Steps">
+  <div class="start">
+    <nav class="start__index" aria-label="Steps">
       <ol>{steps.map((s) => <li><a href={`#${s.id}`} data-step><span>{s.title}</span></a></li>)}</ol>
     </nav>
-    <div slot="world">
+    <div class="start__body">
       <h1>Set it up</h1>
       <p class="lede">The first three steps guard your first tool. The rest can wait.</p>
       <ol class="steps">
@@ -128,8 +126,8 @@ uv run veto serve --store postgres \\
         <p><a class="inline" href={links.github}>The full guide is on GitHub</a></p>
       </aside>
     </div>
-  </Split>
-  <End slot="after" from={27} next={{ label: 'Try the demo', href: '#try' }} />
+  </div>
+  <End slot="after" next={{ label: 'Try the demo', href: '#try' }} />
   <script>
     import '../motion';
   </script>

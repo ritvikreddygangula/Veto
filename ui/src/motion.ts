@@ -1,49 +1,142 @@
-// All behavior: the lanes, the demo, the rule viewer and the copy buttons. The page is complete
-// without it. Motion verb: cross, or stop dead.
+// All behavior: the hero's live run, How it works, the demo, the rule viewer, the proof and the copy
+// buttons. The page is complete without it. Motion verb: a call travels to the line, then crosses,
+// waits on it, or stops dead.
 import { gsap } from 'gsap';
-import { answerWord, reasonFor, veto, type Decision } from './site';
+import { answerWord, reasonFor, short, signature, veto, type Decision } from './site';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = <T extends Element>(s: string, root: ParentNode = document) => root.querySelector<T>(s);
 const $$ = <T extends Element>(s: string, root: ParentNode = document) => [...root.querySelectorAll<T>(s)];
+if (!still) document.documentElement.classList.add('motion');
 
-/** Send one call at the line from off the left edge. */
-function arrive(lane: HTMLElement, delay = 0) {
-  const decision = lane.dataset.decision as Decision;
-  const from = -(lane.offsetWidth * 0.75);
-  const rest = parseFloat(getComputedStyle(lane).getPropertyValue('--w')); // the stylesheet decides
-  const why = $<HTMLElement>('.lane__why', lane);
+/** Run something only while it is on screen. */
+function whileVisible(el: Element, on: (visible: boolean) => void) {
+  new IntersectionObserver(([e]) => on(e.isIntersecting)).observe(el);
+}
+
+/** Send a call from the agent's edge to where it ends up. The CSS already holds the end. */
+function travel(row: HTMLElement, delay = 0) {
+  const decision = row.dataset.decision as Decision;
+  const chip = $<HTMLElement>('.row__call', row)!;
+  const out = $<HTMLElement>('.row__out', row)!;
+  const track = $<HTMLElement>('.row__track', row)!;
+  const from = 10 - (chip.getBoundingClientRect().left - track.getBoundingClientRect().left);
   const tl = gsap.timeline({ delay });
-  if (why) tl.from(why, { opacity: 0, duration: 0.3 }, decision === 'allow' ? 0.55 : 0.42);
+  tl.set(chip, { x: from, scaleX: 1, opacity: 0 }).set(out, { opacity: 0 }).to(chip, { opacity: 1, duration: 0.2 });
   if (decision === 'block') {
-    // Full speed into the line, then the word takes the hit.
-    tl.fromTo(lane, { '--dx': `${from}px`, '--w': 110 }, { '--dx': '0px', duration: 0.42, ease: 'power2.in' }, 0);
-    tl.to(lane, { '--w': rest, duration: 0.5, ease: 'back.out(2.2)' }, 0.42);
+    tl.to(chip, { x: 0, duration: 0.5, ease: 'power2.in' }, 0)
+      .to(chip, { scaleX: 0.86, transformOrigin: 'right center', duration: 0.12, ease: 'power2.out' })
+      .to(chip, { scaleX: 1, duration: 0.5, ease: 'elastic.out(1, 0.45)' });
   } else if (decision === 'require_approval') {
-    tl.fromTo(lane, { '--dx': `${from}px`, '--w': 110 }, { '--dx': '0px', '--w': rest, duration: 0.8, ease: 'power3.out' }, 0);
+    tl.to(chip, { x: 0, duration: 0.75, ease: 'power3.out' }, 0);
   } else {
-    tl.fromTo(lane, { '--dx': `${from}px`, '--w': 80 }, { '--dx': '0px', '--w': rest, duration: 0.9, ease: 'power2.out' }, 0);
+    tl.to(chip, { x: 0, duration: 0.85, ease: 'power2.inOut' }, 0);
   }
+  tl.to(out, { opacity: 1, duration: 0.35 }, decision === 'block' ? 0.5 : 0.6);
   return tl;
 }
 
+/** The hero's run plays itself, over and over, while it is on screen. */
 function hero() {
-  const lanes = $$<HTMLElement>('.lanes--hero .lane');
-  if (still || !lanes.length) return;
-  lanes.forEach((lane, i) => arrive(lane, 0.1 + i * 0.16));
-  // At rest the waiting call leans on the line: somebody still has to decide.
-  const waiting = lanes.find((l) => l.dataset.decision === 'require_approval');
-  if (!waiting) return;
-  const lean = gsap.to(waiting, { '--dx': '14px', duration: 1.9, ease: 'sine.inOut', yoyo: true, repeat: -1, paused: true });
-  gsap.delayedCall(1.8, () => {
-    new IntersectionObserver(([e]) => lean.paused(!e.isIntersecting)).observe(waiting);
+  const panel = $<HTMLElement>('[data-hero]');
+  if (!panel || still) return;
+  const rows = $$<HTMLElement>('.row', panel);
+  const sum = $$<HTMLElement>('[data-sum] b', panel);
+  const live = $<HTMLElement>('.panel__live', panel)!;
+  const tally = { allow: 0, require_approval: 0, block: 0 } as Record<Decision, number>;
+  const show = () => sum.forEach((b, i) => (b.textContent = String(tally[(['allow', 'require_approval', 'block'] as Decision[])[i]])));
+  const loop = gsap.timeline({ repeat: -1, paused: true, repeatDelay: 0.4 });
+  loop.call(() => {
+    (Object.keys(tally) as Decision[]).forEach((k) => (tally[k] = 0));
+    show();
+    live.textContent = 'checking';
+  });
+  rows.forEach((row, i) => {
+    loop.add(travel(row), 0.3 + i * 0.7);
+    loop.call(() => { tally[row.dataset.decision as Decision] += 1; show(); }, [], 0.3 + i * 0.7 + 0.6);
+  });
+  loop.call(() => (live.textContent = 'done'), [], '+=0.2');
+  loop.to(rows.map((r) => [$('.row__call', r), $('.row__out', r)]).flat(), { opacity: 0, duration: 0.4, stagger: 0.03 }, '+=3');
+  whileVisible(panel, (v) => loop.paused(!v));
+}
+
+/** The headline rises word by word, once. */
+function intro() {
+  const h = $<HTMLElement>('[data-split]');
+  if (!h || still) return;
+  const words = h.textContent!.trim().split(/\s+/);
+  h.setAttribute('aria-label', words.join(' '));
+  h.replaceChildren(...words.flatMap((w, i) => {
+    const outer = Object.assign(document.createElement('span'), { className: 'w' });
+    outer.setAttribute('aria-hidden', 'true');
+    outer.append(Object.assign(document.createElement('span'), { textContent: w }));
+    return i ? [document.createTextNode(' '), outer] : [outer];
+  }));
+  gsap.from($$('.w > span', h), { yPercent: 105, duration: 0.9, stagger: 0.06, ease: 'power3.out' });
+}
+
+type Beat = { call: string; decision: Decision; rule: string; reason: string };
+
+/** How it works: one call at a time goes to the line, the deciding rule lights up on it, the answer
+ * goes back. The calls and answers are the engine's own. Without motion the last one stands still. */
+function how() {
+  const scene = $<HTMLElement>('[data-how]')!;
+  const steps = $$<HTMLElement>('[data-how-steps] li');
+  if (!scene || still) return;
+  const beats = JSON.parse(scene.dataset.how!) as Beat[];
+  const pos = $<HTMLElement>('[data-how-pos]', scene)!;
+  const call = $<HTMLElement>('[data-how-call]', scene)!;
+  const rule = $<HTMLElement>('[data-how-rule]', scene)!;
+  const answer = $<HTMLElement>('[data-how-answer]', scene)!;
+  steps[0].parentElement!.classList.add('is-live');
+  const on = (i: number) => steps.forEach((s, j) => s.classList.toggle('is-on', i === j));
+
+  let current: gsap.core.Timeline | undefined;
+  let visible = false;
+  function play(i: number) {
+    const beat = beats[i];
+    pos.dataset.decision = beat.decision;
+    call.textContent = beat.call;
+    rule.textContent = beat.rule;
+    answer.dataset.decision = beat.decision;
+    $('b', answer)!.textContent = answerWord[beat.decision];
+    $('span', answer)!.textContent = beat.reason || 'the tool runs';
+    gsap.set(call, { x: 0, scaleX: 1 });
+    const left = call.getBoundingClientRect().left - scene.getBoundingClientRect().left;
+    const line = (parseFloat(getComputedStyle(scene).getPropertyValue('--x')) / 100) * scene.clientWidth;
+    const start = 24 - left;
+    const wait = line - call.offsetWidth - 48 - left; // just short of the line, while Veto checks
+    const tl = gsap.timeline({ onComplete: () => play((i + 1) % beats.length), paused: !visible });
+    tl.call(() => on(0))
+      .set(call, { x: start, opacity: 0 })
+      .set([rule, answer], { opacity: 0 })
+      .to(call, { opacity: 1, duration: 0.3 })
+      .to(call, { x: wait, duration: 0.9, ease: 'power2.inOut' }, '<')
+      .call(() => on(1))
+      .fromTo(rule, { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power3.out' }, '+=0.1')
+      .call(() => on(2), [], '+=0.7');
+    if (beat.decision === 'block') {
+      tl.to(call, { x: 0, duration: 0.28, ease: 'power2.in' })
+        .to(call, { scaleX: 0.86, transformOrigin: 'right center', duration: 0.12 })
+        .to(call, { scaleX: 1, duration: 0.5, ease: 'elastic.out(1, 0.45)' });
+    } else {
+      tl.to(call, { x: 0, duration: 0.75, ease: 'power3.out' });
+    }
+    tl.fromTo(answer, { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: 'power3.out' }, '-=0.3')
+      .to([call, rule, answer], { opacity: 0, duration: 0.4 }, '+=2');
+    current = tl;
+  }
+  whileVisible(scene, (v) => {
+    visible = v;
+    if (!current) play(0);
+    current!.paused(!v);
   });
 }
 
 function tryIt() {
   const run = $<HTMLElement>('[data-run]');
   const answer = $<HTMLElement>('[data-answer]');
-  const template = $<HTMLTemplateElement>('[data-lane]');
+  const template = $<HTMLTemplateElement>('[data-row]');
   const again = $<HTMLButtonElement>('[data-again]');
   const buttons = $$<HTMLButtonElement>('[data-call]');
   if (!run || !answer || !template || !again) return;
@@ -51,9 +144,11 @@ function tryIt() {
   let counts = veto.calls.map(() => 0);
   let started = false;
 
-  const say = (word: string, why: string, call: string) => {
+  const say = (word: string, decision: string, why: string, call: string) => {
     $('.answer__tag', answer)?.remove();
-    $('.answer__word', answer)!.textContent = word;
+    const w = $<HTMLElement>('.answer__word', answer)!;
+    w.textContent = word;
+    w.dataset.decision = decision;
     $('.answer__why', answer)!.textContent = why;
     $('.answer__call', answer)!.textContent = call;
   };
@@ -72,23 +167,21 @@ function tryIt() {
     counts[c] = Math.min(counts[c] + 1, 2);
     const reason = reasonFor(decision, policies);
 
-    const lane = template!.content.firstElementChild!.cloneNode(true) as HTMLElement;
-    lane.dataset.decision = decision;
-    $('.sr', lane)!.textContent = `${call.ask}: ${answerWord[decision]}${reason && `, ${reason}`}.`;
-    $$('.lane__word', lane).forEach((w) => (w.textContent = call.ask));
-    const why = $<HTMLElement>('.lane__why', lane)!;
-    why.textContent = answerWord[decision];
-    if (reason) why.append(Object.assign(document.createElement('small'), { textContent: reason }));
-    run!.append(lane);
+    const row = template!.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    row.dataset.decision = decision;
+    $('.sr', row)!.textContent = `${call.ask}: ${answerWord[decision]}${reason && `, ${reason}`}.`;
+    $('.row__call', row)!.textContent = short(call).replace('(', '(\u200b'); // lets a long call wrap after the bracket
+    $('.row__out b', row)!.textContent = answerWord[decision];
+    $('.row__out small', row)!.textContent = reason || 'the tool ran';
+    run!.append(row);
     while (run!.children.length > 4) run!.firstElementChild!.remove();
 
     const messages = policies.map((p) => veto.policies.find((q) => q.id === p)!.message);
-    const args = Object.entries(call.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
-    say(answerWord[decision], messages.join(' ') || 'No rule stands in the way. The tool runs.', `${call.tool}(${args})`);
+    say(answerWord[decision], decision, messages.join(' ') || 'No rule stands in the way. The tool runs.', signature(call));
     again!.hidden = false;
     if (!still) {
-      arrive(lane);
-      gsap.from(answer!.children, { x: -24, opacity: 0, duration: 0.45, stagger: 0.05, delay: 0.35, ease: 'power3.out', overwrite: true, clearProps: 'all' });
+      travel(row);
+      gsap.from(answer!.children, { y: 12, opacity: 0, duration: 0.45, stagger: 0.05, ease: 'power3.out', overwrite: true, clearProps: 'all' });
     }
   }
 
@@ -98,84 +191,41 @@ function tryIt() {
   });
   again.addEventListener('click', () => {
     clear();
-    say('A new run', 'Veto has seen nothing yet. Make a call.', '');
+    say('A new run', '', 'Veto has seen nothing yet. Make a call.', '');
     again.hidden = true;
     buttons[0].focus();
   });
 }
 
-type Beat = { call: string; decision: Decision; rule: string; reason: string };
-
-/** How it works: one call at a time goes to the line, Veto checks a rule, the answer goes back.
- * The calls and answers are the engine's own. Without motion the last one stands still. */
-function how() {
-  const scene = $<HTMLElement>('[data-how]');
-  const steps = $$<HTMLElement>('[data-how-steps] li');
-  if (!scene || still) return;
-  const beats = JSON.parse(scene.dataset.how!) as Beat[];
-  const call = $<HTMLElement>('[data-how-call]', scene)!;
-  const rule = $<HTMLElement>('[data-how-rule]', scene)!;
-  const answer = $<HTMLElement>('[data-how-answer]', scene)!;
-  const stage = scene.parentElement!;
-  steps[0].parentElement!.classList.add('is-live');
-  // GSAP owns these offsets from here on; a CSS translate would be folded away on first tween.
-  [call, rule, answer].forEach((el) => (el.style.translate = 'none'));
-  gsap.set(call, { xPercent: -100, yPercent: -50 });
-  gsap.set(rule, { xPercent: -50 });
-  gsap.set(answer, { xPercent: -100 });
-  const on = (i: number) => steps.forEach((s, j) => s.classList.toggle('is-on', i === j));
-
-  let current: gsap.core.Timeline | undefined;
-  let visible = false;
-  function play(i: number) {
-    const beat = beats[i];
-    call.textContent = beat.call;
-    rule.textContent = beat.rule;
-    answer.dataset.decision = beat.decision;
-    $('b', answer)!.textContent = answerWord[beat.decision];
-    $('span', answer)!.textContent = beat.reason || 'the tool runs';
-    const w = call.offsetWidth;
-    const line = parseFloat(getComputedStyle(stage).getPropertyValue('--x')) / 100 * stage.clientWidth;
-    const start = -(line - w - 24); // from the agent's edge of the strip
-    const end = beat.decision === 'allow' ? w + 14 : beat.decision === 'require_approval' ? w / 2 : 0;
-    const tl = gsap.timeline({ onComplete: () => play((i + 1) % beats.length), paused: !visible });
-    tl.call(() => on(0))
-      .set(call, { x: start, scaleX: 1, opacity: 0 })
-      .set([rule, answer], { opacity: 0 })
-      .to(call, { opacity: 1, duration: 0.3 })
-      .to(call, { x: -48, duration: 0.8, ease: 'power2.inOut' }, '<')
-      .call(() => on(1))
-      .fromTo(rule, { opacity: 0, y: -10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power3.out' }, '+=0.1')
-      .call(() => on(2), [], '+=0.55');
-    if (beat.decision === 'block') {
-      tl.to(call, { x: end, duration: 0.25, ease: 'power2.in' })
-        .to(call, { scaleX: 0.86, transformOrigin: 'right center', duration: 0.5, ease: 'back.out(2.2)' });
-    } else {
-      tl.to(call, { x: end, duration: 0.7, ease: 'power3.out' });
-    }
-    tl.fromTo(answer, { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.5, ease: 'power3.out' }, '-=0.3')
-      .to([call, rule, answer], { opacity: 0, duration: 0.4 }, '+=1.8');
-    current = tl;
-  }
-  new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting;
-    if (!current) play(0);
-    current!.paused(!visible);
-  }).observe(stage);
+/** Cards come in as they are reached, a little apart. */
+function reveal() {
+  const items = $$<HTMLElement>('[data-reveal]');
+  if (still) return;
+  items.forEach((el, i) => el.style.setProperty('--i', String(i % 3)));
+  const watch = new IntersectionObserver((entries, o) => entries.forEach((e) => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('in');
+    o.unobserve(e.target);
+  }), { rootMargin: '0px 0px -10% 0px' });
+  items.forEach((el) => watch.observe(el));
 }
 
-/** The 0 starts where we started, at 23, and counts down once it is on screen. */
-function countdown() {
+/** The bars fill, and the 0 starts where we started and counts down. */
+function proof() {
+  const bars = $$<HTMLElement>('[data-bar] .bar__fill');
   const b = $<HTMLElement>('[data-count-from]');
   if (!b || still) return;
   const to = Number(b.textContent);
   const n = { v: Number(b.dataset.countFrom) };
   b.textContent = String(n.v);
+  bars.forEach((f) => f.style.setProperty('--v', '0'));
   new IntersectionObserver(([e], o) => {
     if (!e.isIntersecting) return;
     o.disconnect();
-    gsap.to(n, { v: to, duration: 1.4, delay: 0.3, ease: 'power2.inOut', onUpdate: () => (b.textContent = String(Math.round(n.v))) });
-  }, { threshold: 0.6 }).observe(b);
+    const first = bars[0];
+    gsap.fromTo(first, { '--v': 0 }, { '--v': 1, duration: 1, ease: 'power3.out' });
+    gsap.to(n, { v: to, duration: 1.4, delay: 0.6, ease: 'power2.inOut', onUpdate: () => (b.textContent = String(Math.round(n.v))) });
+  }, { threshold: 0.5 }).observe(b);
 }
 
 /** Mark the step being read in the setup page's index. */
@@ -200,7 +250,7 @@ function rules() {
       buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       $$<HTMLElement>('[data-source]').forEach((pre) => {
         pre.hidden = pre.dataset.source !== b.dataset.rule;
-        if (!pre.hidden && !still) gsap.from(pre, { x: -32, opacity: 0, duration: 0.4, ease: 'power3.out', overwrite: true, clearProps: 'all' });
+        if (!pre.hidden && !still) gsap.from(pre, { y: 10, opacity: 0, duration: 0.4, ease: 'power3.out', overwrite: true, clearProps: 'all' });
       });
     }),
   );
@@ -223,13 +273,15 @@ function copying() {
   });
 }
 
+intro();
 document.fonts.ready.then(() => {
   document.documentElement.classList.add('ready');
   hero();
+  how();
 });
 tryIt();
-how();
-countdown();
+reveal();
+proof();
 steps();
 rules();
 copying();
