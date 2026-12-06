@@ -430,3 +430,26 @@ Only real measurements, with the command, date and hardware.
 - Fixed while checking: on a throttled phone the page moved as it loaded (CLS 0.12). It is now 0.
 - Checked: 9 of 9 browser tests, 0 accessibility violations on the home and setup pages, no sideways overflow, no console errors. No outside critic scored this version.
 
+
+### 2026-12-05: A real product page (`feat/demo-ui`)
+
+- Your call: keep the words, rebuild the page from scratch like a product page, with supermemory.ai as loose inspiration.
+- Layout:
+  - a hero with a live run of five calls
+  - a facts strip
+  - How it works
+  - the demo
+  - six feature cards
+  - rules
+  - proof
+  - a closing section
+  - the setup page and 404 follow the same layout
+- White page, navy text, the orange line as the one color. Headings are set in Newsreader.
+- Zodiak was dropped before it was committed: its license forbids putting the font files in a public repo. Newsreader is open license.
+- Rows show only the key argument, so no call is cut off at any width. A new browser test checks this. It was confirmed to fail on the old layout.
+- Checked:
+  - 10 of 10 browser tests and 11 of 11 Python page tests pass
+  - 0 type errors and 0 axe violations
+  - phone CLS 0.001, LCP about 0.9 s
+  - no overflow
+- Share image redrawn from the finished run.

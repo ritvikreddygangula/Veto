@@ -10,69 +10,63 @@
 ## Concept card
 
 ```
-Idea:        The page is split in two: your agent's side and the real world. Veto is the line between.
+Idea:        Every call your agent makes travels to an orange line. Veto is the line.
 Metaphor:    A tribune stepping in front of an act and saying "veto", Latin for "I forbid".
-Signature:   You play the agent. Each call you make crosses the line, waits on it, or stops dead at it.
-Emotion:     A firm hand. Nothing gets past by accident.
-Motion verb: Cross, or stop dead. Calls arrive at speed; a stopped one compresses against the line.
-Screenshot:  A periwinkle and ultramarine strip, an orange line, calls squashed against it or already through.
+Signature:   Calls run at the line: they cross it, wait on it, or stop dead against it.
+Emotion:     A calm, firm hand. Nothing gets past by accident.
+Motion verb: Travel, then cross or stop dead. A stopped call squashes against the line.
+Screenshot:  The hero's run: five calls, one line, each one's answer is where it ended up.
 ```
 
 Position is the answer. Left of the line is blocked, on it is waiting for a person, right of it
-is allowed. No traffic-light colors, no icons to learn.
-
-Other concepts considered: Roman jury ballots (A, C, N·L for allow, block, ask), which need
-explaining; a rubber-stamped form, which could belong to any approval product.
+is allowed. The word beside each row says the same thing, for anyone who doesn't read the picture.
 
 ## System
 
-- **Palette:**
+- **Palette:** white ground, cool greys for panels, one deep navy for text and dark bands, and
+  the line's orange as the only warm color.
 
   | Role | Value | Use |
   |---|---|---|
-  | `agent` | `#e3e8f5` | the agent's side, and the page's ground: pale periwinkle |
-  | `world` | `#1e2c6b` | the real world: deep ultramarine |
-  | `world-deep` | `#141f4f` | code blocks on the world's side |
-  | `ink` | `#131a3d` | text on the agent's side |
-  | `soft` | `#46507c` | secondary text on the agent's side |
-  | `pale` | `#eef1fb` | text on the world's side |
-  | `muted` | `#a9b8ef` | call words once they cross, and labels on the world's side |
-  | `rule` | `#b8c3e0` | hairlines |
-  | `line` | `#ff5a34` | the line, and the rule that is deciding a call. Nothing else |
+  | `bg` | `#ffffff` | the page |
+  | `panel`, `panel-2`, `hair` | `#f4f5f8`, `#eaecf2`, `#e1e4eb` | the real world's side of a strip, cards, hairlines |
+  | `ink`, `ink-2`, `soft` | `#0c1226`, `#1d2747`, `#586075` | text; a blocked or waiting call is an `ink` chip |
+  | `night` (+ `-2`, `-hair`, `-text`, `-soft`) | `#0c1226` … | the How it works steps, Rules, code blocks |
+  | `line` | `#ff4d2e` | the line, and nothing that competes with it |
+  | `line-ink` | `#c2321a` | the word "Blocked", where orange text would fail contrast |
 
-  History, 2026-12-05, at the owner's request: pink against dark green felt loud, then two greys
-  had no color at all. Now the two sides are one family of blues, so the page is calm, and the
-  line is the only warm color, so it is what the eye finds.
-- **Type:** Archivo for everything. Its width axis carries meaning: a call that got through is set
-  wide, one that was stopped is set condensed. Martian Mono is for code only.
-- **Line:** it lives in the stages, the strips where calls are drawn: the hero, How it works and
-  Try it. Text sections are full width, so they read quickly. The setup page and the footer keep
-  the split layout.
-- **Shape:** square corners. The only soft thing is the type.
-- **Motion:** `power3.in` to arrive, a hard stop, `power3.out` to pass. 0.5 to 0.9 s. A stopped
-  call overshoots in width, not in position. At rest, the waiting call leans on the line by a few
-  pixels: somebody still has to decide.
+  History, 2026-12-05, at the owner's request: pink against dark green felt loud; two greys had
+  no color; then periwinkle and ultramarine halves. The product-page rebuild settled on a white
+  page with the line as the one color, like the product pages it took its structure from.
+- **Type:**
+  - Newsreader (SIL OFL, variable, optical sizes) for headings, the brand and big numbers. It replaced Zodiak:
+    Zodiak's license forbids putting the font files in a public repository.
+  - Archivo for text.
+  - Martian Mono for calls, code and small labels.
+  - Each has a fallback face tuned to its measurements so the page does not move when it loads.
+- **Shape:** square corners everywhere.
+- **Motion:** GSAP. A call travels in with `power3.in`, then crosses with `power3.out`, waits
+  on the line, or squashes against it and settles. Everything runs only while on screen, and
+  nothing moves under reduced motion; the static page shows a finished run.
 
 ## Layout
 
-Rebuilt 2026-12-05: the owner asked for less text and for animation to do the explaining.
-
 ```
-Home    hero        headline | one sentence and the two actions
-                    stage x=58: five calls run at the line
-        how         three steps in a row; stage x=50: one call at a time goes to the line,
-                    the deciding rule lights up on it, the answer goes back to the agent
-        try it      heading | one sentence; six calls | the answer; stage x=50: your run
-        can do      six titles of a few words, three by two, each marked by a piece of line
-        rules       on the world's color: six rules in plain words | the YAML Veto reads
-        proof       23 ----line---- 0, the 0 counting down from 23 when it comes into view
-        footer      split x=76: VETO against the line
-Set up              split x=27: step index, sticky | the steps
-404                 split x=58: "this page", stopped
+Home    hero        headline, one sentence, two actions, pip install | a live run of five calls
+        facts       a slow marquee of plain facts
+        how         three steps on navy | one call at a time goes to the line, the rule that
+                    decides lights up on it, the answer comes back
+        try it      the calls you can make | the answer, and your run as rows
+        can do      six cards, each a title, a line and a small picture of the real thing
+        rules       on navy: six rules in plain words | the YAML Veto reads
+        proof       23 unsafe calls got past, a bar; then 0, counting down; three measured numbers
+        close       "Veto" with the line through it, what the word means, the two actions
+Set up              sticky step index | the steps
+404                 one row: this address, blocked
 ```
 
-How it works plays the engine's own answers (lookup allowed, refund 250 waits for a person,
-refund 900 blocked). Without motion it shows the last one, still. It runs only while on screen.
+Rows show only the argument that decides the answer (`issue_refund(250)`), so a call fits on
+its side of the line. The answer box and the cards show the whole call.
 
 ## Decisions
 
@@ -80,5 +74,5 @@ refund 900 blocked). Without motion it shows the last one, still. It runs only w
 - **Page transitions** are native cross-document view transitions: the new page is wiped in by the
   line. Browsers without them navigate normally.
 - **JavaScript is an enhancement.** Without it the page shows a finished example run.
-- **Genericness test:** a generic answer is a dark page, a glowing gradient, three cards and a
-  terminal window. Nothing here uses color or cards to say "safe"; the geometry says it.
+- **Every number is measured.** The demo's answers were computed by Veto's own engine; the proof
+  numbers come from the eval and benchmark logs.
