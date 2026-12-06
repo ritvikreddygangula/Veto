@@ -1,6 +1,6 @@
 # Veto
 
-**[See what it does, and try it](https://ritvikreddygangula.github.io/Veto/)**
+**[See what it does, and try it](https://veto.ritvikreddy.dev)**
 
 **Deterministic guardrails for AI agent tool calls.** Before an agent's tool runs, Veto checks the call against policies you write in [CEL](https://cel.dev) and answers `allow`, `block` or `require_approval`, with every reason. Policies can depend on what already happened in the same run: "block a refund unless this order was successfully looked up first", "block the third identical call", "every email recipient must be at our domain".
 

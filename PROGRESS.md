@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 9 (product page) done on `feat/demo-ui`, waiting for you to turn on GitHub Pages, push and merge. It is the last Part in the plan.
+- **Phase:** Part 9 (product page) done on `feat/demo-ui`, with a dark theme, moved from GitHub Pages to Cloudflare at https://veto.ritvikreddy.dev. Waiting for your Cloudflare setup (checklist item 6), push and merge. It is the last Part in the plan.
 - **Current branch:** `feat/demo-ui`.
-- **Next step:** after you merge, check https://ritvikreddygangula.github.io/Veto/ loads. Then the build plan is finished. Ideas for later are in the spec's backlog.
-- **Blocked on:** you turning on GitHub Pages (repo Settings, Pages, Source: GitHub Actions) before merging, so the first publish succeeds.
+- **Next step:** after you merge, check https://veto.ritvikreddy.dev loads. Then the build plan is finished. Ideas for later are in the spec's backlog.
+- **Blocked on:** the two Cloudflare secrets in the repo, before merging, so the first deploy succeeds.
 
 ## Release checklist (yours)
 
@@ -56,10 +56,14 @@ Key files:
    ```
    Then approve the run in the Actions tab. The workflow fails if the tag doesn't match `sdk/python/pyproject.toml`'s version, if the SDK tests fail, or if the wheel contains anything besides `veto_guard`. Check the result with `pip install veto-guard`, or with `uv run --with veto-guard --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"`.
 5. [ ] **Tag the whole project:** `git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
-6. [ ] **Publish the product page.** Decided 2026-12-04: a static page on a public link, and no public Veto server, because the API has no authentication.
-   - Repo Settings, Pages, Source: **GitHub Actions**. Do this before merging `feat/demo-ui`.
-   - Merging publishes it through `.github/workflows/site.yml`.
-   - Optional: add the link to the repo's About box.
+6. [ ] **Publish the product page** at https://veto.ritvikreddy.dev. Decided 2026-12-04: a static page on a public link, and no public Veto server, because the API has no authentication. Moved from GitHub Pages to Cloudflare on 2026-12-06, at your request.
+   - `ritvikreddy.dev` must be an active zone in your Cloudflare account (its nameservers point at Cloudflare). If a DNS record named `veto` already exists there, delete it; the deploy creates its own.
+   - Cloudflare, My Profile, API Tokens, Create Token, template **Edit Cloudflare Workers**. Account: yours. Zone: `ritvikreddy.dev`. Add the permission Zone, DNS, Edit (so the deploy can make the `veto` record). Copy the token.
+   - Your Account ID: Cloudflare dashboard, Workers & Pages, right-hand side.
+   - GitHub repo, Settings, Secrets and variables, Actions, New repository secret: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+   - Optional: Settings, Environments, `cloudflare`, add yourself as a required reviewer, so each publish waits for you.
+   - Merging `feat/demo-ui` publishes it through `.github/workflows/site.yml`. The first deploy creates the Worker `veto-site`, the DNS record and the certificate. The certificate can take a few minutes.
+   - Optional: add the link to the repo's About box. GitHub Pages is not used, so leave it off.
 
 ## Branch status
 
@@ -407,7 +411,7 @@ Only real measurements, with the command, date and hardware.
 - Not done:
   - the critics' idea of acting out the feature list at the line
   - a 30-second screen recording, which is yours
-  - the page has not run on GitHub Pages yet, only locally under the same `/Veto/` path
+  - the page has not run on GitHub Pages yet, only locally under the same `/Veto/` path (later moved to Cloudflare at the root, see 2026-12-06)
 
 ### 2026-12-05: Calmer look for the product page (`feat/demo-ui`)
 
@@ -461,3 +465,13 @@ Only real measurements, with the command, date and hardware.
   - the logo's focus box and hover
   - the proof count no longer shows a number in between
 - Left for later: carry the line into the feature cards and proof; subset the fonts.
+
+### 2026-12-06: Dark theme, and hosting on Cloudflare (`feat/demo-ui`)
+
+- Dark theme: it follows the system until you pick one with the switch in the header, and the choice is kept across pages. Every color is defined once for both themes (`light-dark()`). New browser tests cover the switch and run axe's contrast check on every page in both themes.
+- Hosting moved from GitHub Pages to Cloudflare, at your request: https://veto.ritvikreddy.dev.
+  - `ui/wrangler.jsonc` serves the built files from the root with the site's 404 page, only at that domain.
+  - The workflow still builds and tests every pull request. On main it deploys exactly the tested files with `wrangler-action`.
+  - The base path `/Veto/` is gone; links, the sitemap, robots.txt and the share image now point at the new domain.
+  - `wrangler deploy --dry-run` reads the config and the 18 built files without errors. The real deploy needs your token, so it has not run.
+- Checked: 13 of 13 browser tests, 7 of 7 workflow tests, 0 type errors.

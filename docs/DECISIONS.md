@@ -191,3 +191,12 @@ Chosen: precompute. A visitor has six calls to choose from. With the starter pol
 - The site is built with Astro (static HTML, about 33 KB of script, compressed) and published on GitHub Pages from `main`. It needs no account or secret and makes no third-party requests.
 Reason: nothing public can be attacked or overloaded, and the demo cannot disagree with the engine. Cost: visitors cannot type their own arguments or rules. A new starter policy that depends on the order of calls would break the 729-state claim, and the random-sequence test would say so.
 Revisit when: Veto has authentication and rate limits. Then a live mode is possible.
+
+## D-026: The page is hosted on Cloudflare at its own domain   (2026-12-06, product page)
+Context: the human asked for the page at `veto.ritvikreddy.dev`, on Cloudflare, where the domain lives. D-025 had it on GitHub Pages under `/Veto/`.
+Options: Cloudflare builds from the repo (its Git integration); GitHub Actions builds, tests and deploys with `wrangler-action`.
+Chosen: GitHub Actions. The page is served by a Worker with static assets only (`ui/wrangler.jsonc`), no Worker code, at the custom domain and nowhere else (`workers_dev: false`).
+- Pull requests build and test as before. On `main`, the deploy job downloads the exact files the build tested and uploads them; it never builds again. `tests/test_site_workflow.py` checks this.
+- The site is built for the root, so the `/Veto/` base path is gone.
+Reason: one pipeline gates both the tests and the publish, and the domain comes from the repo rather than a dashboard setting. Cost: the repo now needs two secrets, `CLOUDFLARE_API_TOKEN` (scoped to Workers and the one zone) and `CLOUDFLARE_ACCOUNT_ID`, which D-025 avoided.
+Revisit when: the page needs per-pull-request previews (`wrangler preview`).
