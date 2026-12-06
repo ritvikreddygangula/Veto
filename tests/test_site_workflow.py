@@ -61,7 +61,11 @@ def test_the_deploy_ships_exactly_the_tested_files() -> None:
 
 def test_the_site_is_served_only_at_its_own_domain_with_its_own_404() -> None:
     w = _wrangler()
-    assert w["assets"] == {"directory": "./dist", "not_found_handling": "404-page", "html_handling": "auto-trailing-slash"}
+    assert w["assets"] == {
+        "directory": "./dist",
+        "not_found_handling": "404-page",
+        "html_handling": "auto-trailing-slash",
+    }
     assert w["routes"] == [{"pattern": "veto.ritvikreddy.dev", "custom_domain": True}]
     assert w["workers_dev"] is False
     assert "main" not in w, "static files only, no Worker code"
