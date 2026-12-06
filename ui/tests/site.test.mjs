@@ -167,6 +167,21 @@ test('going from page to page is wiped in by the line, both ways', async () => {
   await close();
 });
 
+test('on a phone, the menu reaches every section and closes after a pick', async () => {
+  const { page, close } = await open('/Veto/', { viewport: { width: 390, height: 844 } });
+  assert.equal(await page.locator('.top__nav').isVisible(), false);
+  await page.click('[data-menu] summary');
+  const links = page.locator('[data-menu] nav a');
+  assert.deepEqual(await links.allTextContents(), ['How it works', 'Try it', 'Rules', 'Proof', 'GitHub']);
+  await links.filter({ hasText: 'Rules' }).click();
+  await page.waitForURL(/#rules$/);
+  assert.equal(await page.locator('[data-menu]').getAttribute('open'), null);
+  await page.click('[data-menu] summary');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-menu] nav').isVisible(), false);
+  await close();
+});
+
 test('the setup page marks the step being read', async () => {
   const { page, close } = await open('/Veto/start/');
   for (const id of ['guard', 'test', 'mcp']) {

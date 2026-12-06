@@ -17,6 +17,7 @@ const ld = {
   programmingLanguage: 'Python',
   license: 'https://opensource.org/license/mit',
 };
+const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['GitHub', links.github]];
 ---
 <!doctype html>
 <html lang="en">
@@ -54,6 +55,12 @@ const ld = {
       for (const type of ['pageswap', 'pagereveal']) {
         addEventListener(type, ({ viewTransition: t }) => t && [t.ready, t.finished, t.updateCallbackDone].forEach((p) => p?.catch(() => {})));
       }
+      // The phone menu closes once you pick a place, or press Escape.
+      addEventListener('click', (e) => e.target.closest?.('[data-menu] a') && e.target.closest('[data-menu]').removeAttribute('open'));
+      addEventListener('keydown', (e) => {
+        const menu = document.querySelector('[data-menu][open]');
+        if (e.key === 'Escape' && menu) { menu.removeAttribute('open'); menu.querySelector('summary').focus(); }
+      });
     </script>
   </head>
   <body>
@@ -61,13 +68,15 @@ const ld = {
     <header class="top" data-top>
       <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
       <nav class="top__nav" aria-label="Main">
-        <a class="link" href={path('#how')}>How it works</a>
-        <a class="link" href={path('#try')}>Try it</a>
-        <a class="link" href={path('#rules')}>Rules</a>
-        <a class="link" href={path('#proof')}>Proof</a>
-        <a class="link" href={links.github}>GitHub</a>
+        {nav.map(([label, href]) => <a class="link" href={href}>{label}</a>)}
       </nav>
       <a class="button button--small top__cta" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}><span>Set it up</span></a>
+      <details class="top__menu" data-menu>
+        <summary>Menu</summary>
+        <nav aria-label="Main, on small screens">
+          {nav.map(([label, href]) => <a href={href}>{label}</a>)}
+        </nav>
+      </details>
     </header>
     <main id="main" tabindex="-1"><slot /></main>
     <slot name="after" />
