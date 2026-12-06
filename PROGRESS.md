@@ -453,3 +453,11 @@ Only real measurements, with the command, date and hardware.
   - phone CLS 0.001, LCP about 0.9 s
   - no overflow
 - Share image redrawn from the finished run.
+- Jury (an independent critic that saw only screenshots): 7.1 from the critic, about 8.2 as a jury estimate, in the Site of the Day range. Card: `ui/.jury/127.0.0.1-4400/scorecard.md` (not committed).
+- Fixed from its list:
+  - a phone menu
+  - the setup page opens on its title on phones
+  - the current page is marked in the header
+  - the logo's focus box and hover
+  - the proof count no longer shows a number in between
+- Left for later: carry the line into the feature cards and proof; subset the fonts.
