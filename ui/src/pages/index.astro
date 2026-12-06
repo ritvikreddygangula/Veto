@@ -1,0 +1,232 @@
+---
+import starter from '../../../policies/starter.yaml?raw';
+import Copy from '../components/Copy.astro';
+import End from '../components/End.astro';
+import Lines from '../components/Lines.astro';
+import Row from '../components/Row.astro';
+import Base from '../layouts/Base.astro';
+import { answerWord, external, links, path, play, reasonFor, short, signature, veto } from '../site';
+
+const hero = play(['lookup', 'refund-40', 'refund-250', 'refund-900', 'email-stranger']);
+const example = play(['refund-40', 'lookup', 'refund-40']);
+const last = example[example.length - 1];
+const count = (d: string) => hero.filter((h) => h.decision === d).length;
+
+const plain: Record<string, string> = {
+  'refund-requires-order-lookup': 'Refund only an order that was looked up in this run.',
+  'refund-amount-cap': 'Never refund more than 500.',
+  'refund-amount-positive': 'A refund has to be more than zero.',
+  'refund-large-needs-approval': 'Above 100, ask a person.',
+  'email-recipient-allowlist': 'Email one company address at a time, nobody else.',
+  'repeat-call-loop': 'Stop the third identical call.',
+};
+const deciding = (h: ReturnType<typeof play>[number]) =>
+  h.policies.find((p) => veto.policies.find((q) => q.id === p)?.effect === (h.decision === 'block' ? 'block' : 'require_approval'));
+// How it works plays these three, with the answers the engine gave.
+const how = play(['lookup', 'refund-250', 'refund-900']).map((h) => ({
+  call: short(h.call),
+  decision: h.decision,
+  rule: plain[deciding(h) ?? ''] ?? 'No rule stops it.',
+  reason: reasonFor(h.decision, h.policies),
+}));
+
+const sources: Record<string, string> = {};
+for (const chunk of starter.split(/\n(?=  - id: )/).slice(1)) {
+  sources[chunk.match(/- id: (\S+)/)![1]] = chunk.trimEnd().replace(/^ {2}/gm, '');
+}
+// Easiest to read first. The order on the page only; Veto reports rules in file order.
+const order = ['refund-amount-cap', 'refund-amount-positive', 'refund-large-needs-approval', 'repeat-call-loop', 'refund-requires-order-lookup', 'email-recipient-allowlist'];
+const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+const guard = '@run.guard\ndef issue_refund(order_id: str, amount: float): ...';
+const capMessage = veto.policies.find((p) => p.id === 'refund-amount-cap')!.message;
+
+const facts = ['Python package on PyPI', 'Guards MCP tools', 'Rules in YAML', 'Runs in memory or Postgres', 'Fails closed', 'No AI model decides', 'MIT license'];
+const r = veto.results;
+const n = (v: number) => v.toLocaleString('en-US');
+---
+<Base
+  title="Veto: say no before the tool runs"
+  description="Veto checks every tool call your AI agent makes against rules you write, and answers allow, ask a person, or block, before the tool runs."
+  current="home"
+>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero__text">
+      <p class="tag"><span class="tag__dot" aria-hidden="true"></span>Open source, for Python agents</p>
+      <h1 id="hero-title" data-split>Say no before the tool runs.</h1>
+      <p class="lede">Veto checks each tool call your AI agent makes, before it runs. Allow, ask a person, or block.</p>
+      <div class="hero__do">
+        <a class="button" href={path('start/')}><span>Set it up</span></a>
+        <a class="button button--quiet" href="#try"><span>Try the demo</span></a>
+      </div>
+      <Copy text="pip install veto-guard" />
+    </div>
+    <figure class="panel panel--run" data-hero aria-label="Five calls an agent made, and Veto’s answers">
+      <figcaption class="panel__bar">
+        <span class="panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <code>support-bot · one run</code>
+        <span class="panel__live" aria-hidden="true">done</span>
+      </figcaption>
+      <p class="panel__heads" aria-hidden="true"><span>Your agent</span><span>The real world</span></p>
+      <ul class="rows">
+        {hero.map((h) => <Row ask={h.call.ask} call={short(h.call)} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
+      </ul>
+      <p class="panel__sum" aria-hidden="true" data-sum>
+        <span><b>{count('allow')}</b> allowed</span><span><b>{count('require_approval')}</b> waiting</span><span><b>{count('block')}</b> blocked</span>
+      </p>
+    </figure>
+  </section>
+
+  <div class="facts" aria-label="Facts">
+    <ul class="facts__track">
+      {facts.map((f) => <li>{f}</li>)}
+    </ul>
+    <ul class="facts__track" aria-hidden="true">
+      {facts.map((f) => <li>{f}</li>)}
+    </ul>
+  </div>
+
+  <section id="how" class="how" aria-labelledby="how-title">
+    <div class="how__side">
+      <h2 id="how-title">How it works</h2>
+      <ol class="how__steps" data-how-steps>
+        <li><span>Your agent calls a tool.</span></li>
+        <li><span>Veto checks your rules.</span></li>
+        <li><span>It answers, and says why.</span></li>
+      </ol>
+    </div>
+    <div class="how__stage">
+      <p class="sr">For example: {how.map((h) => `${h.call} is ${answerWord[h.decision].toLowerCase()}${h.reason && `, ${h.reason}`}`).join('; ')}.</p>
+      <div class="how__scene" data-how={JSON.stringify(how)} aria-hidden="true">
+        <p class="panel__heads"><span>Your agent</span><span>The real world</span></p>
+        <span class="how__line"></span>
+        <span class="how__pos" data-how-pos data-decision={how[2].decision}><code class="how__call" data-how-call>{how[2].call}</code></span>
+        <div class="how__rulepos"><p class="how__rule" data-how-rule>{how[2].rule}</p></div>
+        <div class="how__answerpos"><p class="how__answer" data-how-answer data-decision={how[2].decision}><b>{answerWord[how[2].decision]}</b> <span>{how[2].reason}</span></p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" class="try" aria-labelledby="try-title">
+    <header class="head">
+      <h2 id="try-title">Now you be the agent</h2>
+      <p>Make calls. Try a refund before and after looking up the order.</p>
+    </header>
+    <div class="try__app panel">
+      <div class="try__calls">
+        <p class="label">Calls</p>
+        <div class="calls" data-calls>
+          {veto.calls.map((c) => (
+            <button type="button" class="call" data-call={c.id} disabled>
+              <span>{c.ask}</span><code aria-hidden="true">{c.tool}</code>
+            </button>
+          ))}
+        </div>
+        <button type="button" class="again" data-again hidden>Start a new run</button>
+        <noscript><p>The buttons need JavaScript. Beside them is a finished run.</p></noscript>
+      </div>
+      <div class="try__out">
+        <div class="answer" data-answer aria-live="polite">
+          <p class="answer__tag">An example run, until you make a call</p>
+          <p class="answer__word" data-decision={last.decision}>{answerWord[last.decision]}</p>
+          <p class="answer__why">The same refund was blocked a moment earlier. Then the order was looked up.</p>
+          <code class="answer__call">{signature(last.call)}</code>
+        </div>
+        <p class="label">This run</p>
+        <ol class="rows rows--run" data-run aria-label="Calls in this run">
+          {example.map((h) => <Row ask={h.call.ask} call={short(h.call)} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
+        </ol>
+        <template data-row><Row ask="" call="" decision="allow" /></template>
+      </div>
+    </div>
+    <p class="note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
+  </section>
+
+  <section id="can" class="can" aria-labelledby="can-title">
+    <header class="head">
+      <h2 id="can-title">What it can do</h2>
+    </header>
+    <ul class="bento">
+      <li class="card card--wide" data-reveal>
+        <h3>Reads the whole run</h3>
+        <p>Refund only after a lookup.</p>
+        <ol class="mini mini--run" aria-hidden="true">
+          {example.map((h) => <li data-decision={h.decision}><code>{signature(h.call)}</code><b>{answerWord[h.decision]}</b></li>)}
+        </ol>
+      </li>
+      <li class="card" data-reveal>
+        <h3>Asks a person</h3>
+        <p>Some calls wait for a human.</p>
+        <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 250)</code><b>Needs a person</b></p>
+      </li>
+      <li class="card" data-reveal>
+        <h3>Says why</h3>
+        <p>The reason goes back to the model.</p>
+        <p class="mini mini--say" aria-hidden="true">{capMessage}</p>
+      </li>
+      <li class="card" data-reveal>
+        <h3>Rules, not guesses</h3>
+        <p>No AI model decides.</p>
+        <code class="mini mini--code" aria-hidden="true">violation: call.args.amount &gt; 500.0</code>
+      </li>
+      <li class="card" data-reveal>
+        <h3>Fails closed</h3>
+        <p>By default, an error means the tool does not run.</p>
+        <p class="mini mini--wait" aria-hidden="true"><code>Veto can’t be reached</code><b>Not run</b></p>
+      </li>
+      <li class="card" data-reveal>
+        <h3>Guards MCP tools</h3>
+        <p>Sits in front of MCP servers too.</p>
+        <code class="mini mini--code" aria-hidden="true">"veto-shop": mcp_demo/server.py</code>
+      </li>
+    </ul>
+  </section>
+
+  <section id="rules" class="rules" aria-labelledby="rules-title">
+    <div class="rules__pick">
+      <h2 id="rules-title">Rules you can read</h2>
+      <p>A few lines of YAML each. Six come with Veto.</p>
+      <ul class="rules__list">
+        {rules.map((p, i) => (
+          <li><button type="button" data-rule={p.id} aria-controls={`rule-${p.id}`} aria-pressed={i === 0 ? 'true' : 'false'}><span>{plain[p.id]}</span></button></li>
+        ))}
+      </ul>
+    </div>
+    <div class="rules__source">
+      <p id="rules-source-label" class="label">The rule, exactly as Veto reads it</p>
+      {rules.map((p, i) => (
+        <pre id={`rule-${p.id}`} data-source={p.id} hidden={i > 0} tabindex="0" aria-labelledby="rules-source-label"><Lines text={sources[p.id]} /></pre>
+      ))}
+      <p class="label">And the one line that guards your tool</p>
+      <pre class="rules__guard" tabindex="0" aria-label="Python"><Lines text={guard} /></pre>
+    </div>
+  </section>
+
+  <section id="proof" class="proof" aria-labelledby="proof-title">
+    <header class="head">
+      <h2 id="proof-title">We tried to get past it</h2>
+    </header>
+    <div class="proof__card panel">
+      <div class="bars">
+        <div class="bar" data-bar style={`--v:${r.before.missed / r.before.missed}`}>
+          <p><b>{r.before.missed}</b> unsafe calls got past on the first test run</p>
+          <span class="bar__fill"></span>
+        </div>
+        <div class="bar bar--now" data-bar style={`--v:${r.mismatches / r.before.missed}`}>
+          <p><b data-count-from={r.before.missed}>{r.mismatches}</b> wrong answers in {r.calls} test calls now</p>
+          <span class="bar__fill"></span>
+        </div>
+      </div>
+      <ul class="stats">
+        <li><b>{n(r.load_rps)}</b><span>requests a second</span></li>
+        <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks</span></li>
+        <li><b>{r.calls}</b><span>test calls, run on every push</span></li>
+      </ul>
+      <p class="note">One laptop server, runs in memory. We wrote the test calls ourselves. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a></p>
+    </div>
+  </section>
+
+  <End slot="after" next={{ label: 'Set it up', href: 'start/' }} />
+  <script>
+    import '../motion';
+  </script>
+</Base>

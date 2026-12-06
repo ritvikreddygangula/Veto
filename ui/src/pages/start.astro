@@ -1,0 +1,134 @@
+---
+import End from '../components/End.astro';
+import Lines from '../components/Lines.astro';
+import Base from '../layouts/Base.astro';
+import { links, external } from '../site';
+
+type Block = { code: string; label: string; output?: boolean };
+type Step = { id: string; title: string; text: string; blocks: Block[]; after?: string };
+const steps: Step[] = [
+  {
+    id: 'server',
+    title: 'Run the server',
+    text: 'You need Git, Python 3.12 and uv. This starts Veto on your machine with the six starter rules.',
+    blocks: [{ label: 'Terminal', code: `git clone https://github.com/ritvikreddygangula/Veto.git
+cd Veto
+make install
+make run` }],
+    after: 'Prefer Docker? Run make docker-build, then make docker-run.',
+  },
+  {
+    id: 'sdk',
+    title: 'Add it to your agent',
+    text: 'The Python package is small and separate from the server.',
+    blocks: [{ label: 'Terminal', code: 'pip install veto-guard' }],
+  },
+  {
+    id: 'guard',
+    title: 'Guard a tool',
+    text: 'Put one line above the function. Veto checks each call before the function runs, and records how it went.',
+    blocks: [{ label: 'Python', code: `from veto_guard import Veto, VetoBlocked, ApprovalRequired
+
+veto = Veto("http://127.0.0.1:8080", agent_id="support-bot")
+run = veto.start_run()
+
+@run.guard
+def issue_refund(order_id: str, amount: float) -> dict:
+    return {"refunded": amount}
+
+try:
+    issue_refund("A-1001", 900.0)
+except (VetoBlocked, ApprovalRequired) as reason:
+    print(reason)  # hand this back to the model` },
+    { label: 'What it prints', output: true, code: `blocked by Veto: issue_refund called without a successful lookup_order for the same order_id in this run. [refund-requires-order-lookup]; Refund amount is missing or above the 500.0 cap. [refund-amount-cap]; Refund above 100.0 requires approval. [refund-large-needs-approval] (call call_01M91G5W9X7R0Q5FP25SQPP1Y8)` }],
+    after: 'The call id at the end is different every time. Start one run per conversation or task. Rules that look back only see calls from the same run.',
+  },
+  {
+    id: 'rule',
+    title: 'Write a rule',
+    text: 'Add a file to the policies folder. The violation line is a CEL expression: when it is true, the call is stopped.',
+    blocks: [
+      { label: 'policies/mine.yaml', code: `version: 1
+policies:
+  - id: no-weekend-deletes
+    tools: [delete_record]
+    effect: require_approval   # or block
+    violation: now.getDayOfWeek() == 0 || now.getDayOfWeek() == 6
+    message: Deleting on a weekend needs a person.` },
+      { label: 'Terminal', code: 'make validate   # catches typos before you start the server' },
+    ],
+    after: 'A rule can use call, history, attempts, run and now (in UTC). Restart the server to load a change.',
+  },
+  {
+    id: 'test',
+    title: 'Test your rules',
+    text: 'Write down calls and the answer each one should get, one per line. Veto replays them and shows every wrong answer.',
+    blocks: [
+      { label: 'mine.jsonl', code: `{"run_id":"t1","step":1,"tool":"issue_refund","args":{"amount":20},"expect":"block"}` },
+      { label: 'Terminal', code: 'uv run veto test --traces mine.jsonl' },
+    ],
+  },
+  {
+    id: 'keep',
+    title: 'Keep runs in Postgres',
+    text: 'By default a restart forgets every run. With Postgres they stay, and several servers can share them. The first command needs Docker running.',
+    blocks: [{ label: 'Terminal', code: `make db-up
+uv run veto serve --store postgres \\
+  --database-url postgresql://veto:veto@127.0.0.1:5432/veto` }],
+  },
+  {
+    id: 'mcp',
+    title: 'Guard MCP tools',
+    text: 'The demo server guards three tools. Add it to your MCP client with your own path, and ask for a refund without a lookup.',
+    blocks: [{ label: 'MCP client config', code: `{
+  "mcpServers": {
+    "veto-shop": {
+      "command": "/path/to/Veto/.venv/bin/python",
+      "args": ["/path/to/Veto/mcp_demo/server.py"],
+      "env": { "VETO_URL": "http://127.0.0.1:8080" }
+    }
+  }
+}` }],
+  },
+];
+---
+<Base
+  title="Set up Veto in a few minutes"
+  description="Run the Veto server, guard a Python tool with one line, write your first rule and test it. Then add Postgres or put Veto in front of MCP tools."
+  current="start"
+>
+  <div class="start">
+    <nav class="start__index" aria-label="Steps">
+      <ol>{steps.map((s) => <li><a href={`#${s.id}`} data-step><span>{s.title}</span></a></li>)}</ol>
+    </nav>
+    <div class="start__body">
+      <h1>Set it up</h1>
+      <p class="lede">The first three steps guard your first tool. The rest can wait.</p>
+      <ol class="steps">
+        {steps.map((s) => (
+          <li id={s.id}>
+            <h2>{s.title}</h2>
+            <p>{s.text}</p>
+            {s.blocks.map((b) => (
+              <figure class="code">
+                <figcaption>{b.label}{!b.output && <button type="button" data-copy={b.code} hidden><span data-copy-label>Copy</span><span class="sr"> {b.label}, {s.title}</span></button>}</figcaption>
+                <pre tabindex="0" aria-label={b.label}><Lines text={b.code} /></pre>
+              </figure>
+            ))}
+            {s.after && <p class="steps__after">{s.after}</p>}
+          </li>
+        ))}
+      </ol>
+      <aside class="careful">
+        <h2>Before you put it online</h2>
+        <p>Veto has no login. It listens only on your own machine by default. Keep it on a private network, and don’t expose it to the internet.</p>
+        <p>It stores call arguments and results as they are, so don’t send it secrets.</p>
+        <p><a class="inline" href={links.github} {...external}>The full guide is on GitHub</a></p>
+      </aside>
+    </div>
+  </div>
+  <End slot="after" next={{ label: 'Try the demo', href: '#try' }} />
+  <script>
+    import '../motion';
+  </script>
+</Base>

@@ -1,0 +1,8 @@
+---
+interface Props { text: string }
+const { text } = Astro.props;
+---
+<div class="copy">
+  <code>{text}</code>
+  <button type="button" data-copy={text} hidden><span data-copy-label>Copy</span><span class="sr"> {text}</span></button>
+</div>

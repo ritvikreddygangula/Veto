@@ -1,5 +1,7 @@
 # Veto
 
+**[See what it does, and try it](https://veto.ritvikreddy.dev)**
+
 **Deterministic guardrails for AI agent tool calls.** Before an agent's tool runs, Veto checks the call against policies you write in [CEL](https://cel.dev) and answers `allow`, `block` or `require_approval`, with every reason. Policies can depend on what already happened in the same run: "block a refund unless this order was successfully looked up first", "block the third identical call", "every email recipient must be at our domain".
 
 Veto is a small HTTP service plus a one-decorator Python SDK. It never calls an LLM to decide, so the same call in the same run state always gets the same answer, and you can test policies like code.
@@ -166,6 +168,7 @@ A block is a normal `200` response. Errors use `{"error": {"code", "message"}}` 
 
 ## Project docs
 
+- [ui/](ui/DESIGN.md): the product page. `make ui-data` refreshes its numbers and demo answers from the engine, and `make ui-dev` runs it locally
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md): engine and load-test numbers, each with the command that produced it
 - [docs/EVAL_LOG.md](docs/EVAL_LOG.md): every eval run, before and after
 - [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and their costs

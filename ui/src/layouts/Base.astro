@@ -1,0 +1,102 @@
+---
+import '../styles/site.css';
+import archivo from '../fonts/archivo-100_900-normal.woff2?url';
+import newsreader from '../fonts/newsreader-200_800-normal.woff2?url';
+import { away, links, path } from '../site';
+
+interface Props { title: string; description: string; current?: 'home' | 'start' | 'none' }
+const { title, description, current = 'none' } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const og = new URL(path('og.png'), Astro.site);
+const ld = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareSourceCode',
+  name: 'Veto',
+  description,
+  codeRepository: links.github,
+  programmingLanguage: 'Python',
+  license: 'https://opensource.org/license/mit',
+};
+const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['GitHub', links.github]];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {current === 'none' ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <link rel="icon" type="image/svg+xml" href={path('favicon.svg')} />
+    <link rel="sitemap" href={path('sitemap-index.xml')} />
+    <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={newsreader} as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0e1c" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Veto" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={og} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Say no before the tool runs. A live run of an agent's tool calls, each one stopped at, waiting on, or past Veto's line." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json" set:html={JSON.stringify(ld)} />
+    <style is:inline>
+      /* Here and not in the stylesheet: the browser must know before the page first shows. */
+      @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+    </style>
+    <script is:inline>
+      // Hide the moving words only while the script that moves them is on its way.
+      document.documentElement.classList.add('js');
+      // Light or dark: a saved choice wins, otherwise the system's. Set before the page paints.
+      const root = document.documentElement;
+      try { const saved = localStorage.getItem('theme'); if (saved === 'light' || saved === 'dark') root.dataset.theme = saved; } catch {}
+      const dark = () => (root.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+      const mark = () => document.querySelector('[data-theme-toggle]')?.setAttribute('aria-pressed', String(dark()));
+      addEventListener('DOMContentLoaded', mark);
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mark);
+      addEventListener('click', (e) => {
+        if (!e.target.closest?.('[data-theme-toggle]')) return;
+        root.dataset.theme = dark() ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+        mark();
+      });
+      setTimeout(() => document.documentElement.classList.add('ready'), 2500);
+      // A browser may skip a page transition. That is fine, and not an error.
+      for (const type of ['pageswap', 'pagereveal']) {
+        addEventListener(type, ({ viewTransition: t }) => t && [t.ready, t.finished, t.updateCallbackDone].forEach((p) => p?.catch(() => {})));
+      }
+      // The phone menu closes once you pick a place, or press Escape.
+      addEventListener('click', (e) => e.target.closest?.('[data-menu] a') && e.target.closest('[data-menu]').removeAttribute('open'));
+      addEventListener('keydown', (e) => {
+        const menu = document.querySelector('[data-menu][open]');
+        if (e.key === 'Escape' && menu) { menu.removeAttribute('open'); menu.querySelector('summary').focus(); }
+      });
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <span id="new-tab" hidden>Opens in a new tab</span>
+    <header class="top" data-top>
+      <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
+      <nav class="top__nav" aria-label="Main">
+        {nav.map(([label, href]) => <a class="link" href={href} {...away(href)}>{label}</a>)}
+      </nav>
+      <div class="top__end">
+        <button type="button" class="theme" data-theme-toggle aria-label="Dark mode" aria-pressed="false"><i aria-hidden="true"></i></button
+        ><a class="button button--small top__cta" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}><span>Set it up</span></a>
+      </div>
+      <details class="top__menu" data-menu>
+        <summary>Menu</summary>
+        <nav aria-label="Main, on small screens">
+          {nav.map(([label, href]) => <a href={href} {...away(href)}>{label}</a>)}
+        </nav>
+      </details>
+    </header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <slot name="after" />
+  </body>
+</html>

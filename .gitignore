@@ -31,3 +31,9 @@ htmlcov/
 
 # k6 load test output (numbers go to docs/BENCHMARKS.md by hand)
 loadtest/results/
+
+# Product page
+ui/node_modules/
+ui/.astro/
+ui/.shots/
+ui/.jury/

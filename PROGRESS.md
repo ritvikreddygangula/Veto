@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 8 (MCP end-to-end) done on `test/mcp-e2e`, waiting for you to push and merge.
-- **Current branch:** `test/mcp-e2e`.
-- **Next step:** after you merge, cut `feat/demo-ui` from the updated `main` and start Part 9 per the roadmap.
-- **Blocked on:** you pushing and merging, and deciding where the demo UI will be shown (release checklist, step 6).
+- **Phase:** Part 9 (product page) done on `feat/demo-ui`, with a dark theme, moved from GitHub Pages to Cloudflare at https://veto.ritvikreddy.dev. Waiting for your Cloudflare setup (checklist item 6), push and merge. It is the last Part in the plan.
+- **Current branch:** `feat/demo-ui`.
+- **Next step:** after you merge, check https://veto.ritvikreddy.dev loads. Then the build plan is finished. Ideas for later are in the spec's backlog.
+- **Blocked on:** the two Cloudflare secrets in the repo, before merging, so the first deploy succeeds.
 
 ## Release checklist (yours)
 
@@ -56,12 +56,14 @@ Key files:
    ```
    Then approve the run in the Actions tab. The workflow fails if the tag doesn't match `sdk/python/pyproject.toml`'s version, if the SDK tests fail, or if the wheel contains anything besides `veto_guard`. Check the result with `pip install veto-guard`, or with `uv run --with veto-guard --no-project -- python -c "import veto_guard; print(veto_guard.__version__)"`.
 5. [ ] **Tag the whole project:** `git tag -a v0.1.0 -m "Veto 0.1.0" && git push origin v0.1.0`.
-6. [ ] **Choose where to deploy, if anywhere.** The API has no authentication, so don't expose it publicly as it is. Options:
-   - Keep it local and Docker-only (recommended for now).
-   - Run it privately on a small VM behind a VPN or a reverse proxy with auth.
-   - Host the demo UI (Part 9) with a server bound to loopback on the same host.
-
-   Decide before Part 9.
+6. [ ] **Publish the product page** at https://veto.ritvikreddy.dev. Decided 2026-12-04: a static page on a public link, and no public Veto server, because the API has no authentication. Moved from GitHub Pages to Cloudflare on 2026-12-06, at your request.
+   - `ritvikreddy.dev` must be an active zone in your Cloudflare account (its nameservers point at Cloudflare). If a DNS record named `veto` already exists there, delete it; the deploy creates its own.
+   - Cloudflare, My Profile, API Tokens, Create Token, template **Edit Cloudflare Workers**. Account: yours. Zone: `ritvikreddy.dev`. Add the permission Zone, DNS, Edit (so the deploy can make the `veto` record). Copy the token.
+   - Your Account ID: Cloudflare dashboard, Workers & Pages, right-hand side.
+   - GitHub repo, Settings, Secrets and variables, Actions, New repository secret: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+   - Optional: Settings, Environments, `cloudflare`, add yourself as a required reviewer, so each publish waits for you.
+   - Merging `feat/demo-ui` publishes it through `.github/workflows/site.yml`. The first deploy creates the Worker `veto-site`, the DNS record and the certificate. The certificate can take a few minutes.
+   - Optional: add the link to the repo's About box. GitHub Pages is not used, so leave it off.
 
 ## Branch status
 
@@ -75,8 +77,8 @@ Key files:
 | 5 | `feat/postgres-store` | done | yes | yes (PR #6) |
 | 6 | `feat/eval-loop` | done | yes | yes (PR #7) |
 | 7 | `perf/benchmarks-packaging` | done | yes | yes (PR #8) |
-| 8 | `test/mcp-e2e` | done | no | no |
-| 9 | `feat/demo-ui` | not started | no | no |
+| 8 | `test/mcp-e2e` | done | yes | yes (PR #9) |
+| 9 | `feat/demo-ui` | done | no | no |
 
 ## Working rules agreed so far
 
@@ -388,3 +390,88 @@ Only real measurements, with the command, date and hardware.
   - the tests fail if `HTTP_PROXY` is set without `NO_PROXY`
 - Not run here: the Postgres tests, because Docker was not running. No code under `src/` changed. CI runs them.
 - Not tested: a real desktop client, and recording with a real model. Both are your optional steps.
+
+### 2026-12-04: Product page (`feat/demo-ui`)
+
+- **Scope, your call:** a product page with instructions on a public link. The spec's live mode was dropped (D-025).
+- Built:
+  - **`ui/`:** an Astro site with a home page, a setup page and a 404. Concept and design rules are in `ui/DESIGN.md`: the page is split between the agent's side and the real world, and Veto is the line.
+  - **The demo:** a visitor makes calls as the agent. All 729 possible states were computed by the real engine (`ui/scripts/build_data.py`, `make ui-data`).
+  - **Publishing:** `.github/workflows/site.yml` builds and tests on pull requests, and publishes to GitHub Pages from `main` only.
+- Kept honest by tests:
+  - `tests/test_ui_data.py`: the committed data is current, and 300 random click sequences match the engine
+  - `tests/test_ui_snippets.py`: the setup page's sample rule, trace and Python example are cut out of the page and run, and the output shown is what it prints
+  - `ui/tests/site.test.mjs`: 9 browser tests over the built site, including widths from 360 to 1920 px, keyboard, no JavaScript, and no third-party requests
+- Wrong claims I had written and then removed while checking the page against the code:
+  - that Veto holds a call until a person approves it (nothing resumes a call)
+  - that the same call in the same run always gets the same answer (history changes it)
+  - that every change must pass the trace set (CI runs it, but nothing blocks a merge)
+- Review: two fresh critics, given only screenshots and reports, scored it 7.5 and then 7.8 out of 10 on the skill's Awwwards-style rubric. Most of their fixes are in. The last round was not scored again.
+- Measured by the skill's tool on a throttled phone: main content in about 0.5 s, 0 accessibility violations from axe, no console errors. About 135 KB for the heaviest page by its estimate, which does not count the script (about 33 KB compressed).
+- Not done:
+  - the critics' idea of acting out the feature list at the line
+  - a 30-second screen recording, which is yours
+  - the page has not run on GitHub Pages yet, only locally under the same `/Veto/` path (later moved to Cloudflare at the root, see 2026-12-06)
+
+### 2026-12-05: Calmer look for the product page (`feat/demo-ui`)
+
+- Your call: keep the animations, the demo and the setup guide, but drop the loud pink and green and the oversized type.
+- Colors: two quiet neutral halves (warm off-white, cool grey) and a softer red line. Text is dark on both sides, and code blocks stay dark. The palette is recorded in `ui/DESIGN.md`.
+- Type: headings, call lanes, the proof numbers and the closing word are all smaller and lighter.
+- The share image (`ui/public/og.png`) and the favicon were redrawn to match.
+- Checked: 9 of 9 browser tests, 11 of 11 page-data and snippet tests, 0 accessibility violations from axe on the home and setup pages, no sideways overflow. No outside critic scored this version.
+
+### 2026-12-05: Product page rebuilt: color, layout, less text (`feat/demo-ui`)
+
+- Your calls, in order: calmer than pink and green; then "no color at all" with greys; then change the layout altogether, cut the text, and let animation explain.
+- Colors: periwinkle (agent's side), ultramarine (real world), an orange line. Recorded in `ui/DESIGN.md`.
+- Home page layout:
+  - the hero puts the headline over a strip where calls hit the line
+  - a new looping How it works scene plays the engine's own answers
+  - features are a few words each
+  - the proof counts 23 down to 0
+- The setup page, the demo's answers and the page wipe are unchanged.
+- Fixed while checking: on a throttled phone the page moved as it loaded (CLS 0.12). It is now 0.
+- Checked: 9 of 9 browser tests, 0 accessibility violations on the home and setup pages, no sideways overflow, no console errors. No outside critic scored this version.
+
+
+### 2026-12-05: A real product page (`feat/demo-ui`)
+
+- Your call: keep the words, rebuild the page from scratch like a product page, with supermemory.ai as loose inspiration.
+- Layout:
+  - a hero with a live run of five calls
+  - a facts strip
+  - How it works
+  - the demo
+  - six feature cards
+  - rules
+  - proof
+  - a closing section
+  - the setup page and 404 follow the same layout
+- White page, navy text, the orange line as the one color. Headings are set in Newsreader.
+- Zodiak was dropped before it was committed: its license forbids putting the font files in a public repo. Newsreader is open license.
+- Rows show only the key argument, so no call is cut off at any width. A new browser test checks this. It was confirmed to fail on the old layout.
+- Checked:
+  - 10 of 10 browser tests and 11 of 11 Python page tests pass
+  - 0 type errors and 0 axe violations
+  - phone CLS 0.001, LCP about 0.9 s
+  - no overflow
+- Share image redrawn from the finished run.
+- Jury (an independent critic that saw only screenshots): 7.1 from the critic, about 8.2 as a jury estimate, in the Site of the Day range. Card: `ui/.jury/127.0.0.1-4400/scorecard.md` (not committed).
+- Fixed from its list:
+  - a phone menu
+  - the setup page opens on its title on phones
+  - the current page is marked in the header
+  - the logo's focus box and hover
+  - the proof count no longer shows a number in between
+- Left for later: carry the line into the feature cards and proof; subset the fonts.
+
+### 2026-12-06: Dark theme, and hosting on Cloudflare (`feat/demo-ui`)
+
+- Dark theme: it follows the system until you pick one with the switch in the header, and the choice is kept across pages. Every color is defined once for both themes (`light-dark()`). New browser tests cover the switch and run axe's contrast check on every page in both themes.
+- Hosting moved from GitHub Pages to Cloudflare, at your request: https://veto.ritvikreddy.dev.
+  - `ui/wrangler.jsonc` serves the built files from the root with the site's 404 page, only at that domain.
+  - The workflow still builds and tests every pull request. On main it deploys exactly the tested files with `wrangler-action`.
+  - The base path `/Veto/` is gone; links, the sitemap, robots.txt and the share image now point at the new domain.
+  - `wrangler deploy --dry-run` reads the config and the 18 built files without errors. The real deploy needs your token, so it has not run.
+- Checked: 13 of 13 browser tests, 7 of 7 workflow tests, 0 type errors.

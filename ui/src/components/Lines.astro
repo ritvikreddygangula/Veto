@@ -1,0 +1,7 @@
+---
+// Code, one block per line, so a long line wraps under itself and never back at the margin.
+interface Props { text: string }
+const lines = Astro.props.text.split('\n');
+const indent = (line: string) => Math.max(line.search(/\S/), 0);
+---
+<code class="lines">{lines.map((line) => <span style={`--in:${indent(line)}`}>{line.trimStart() + '\n'}</span>)}</code>

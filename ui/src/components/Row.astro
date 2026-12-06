@@ -1,0 +1,16 @@
+---
+// One call in a run, and where it ended up. The line is Veto: a call that got through has crossed
+// it, one waiting for a person sits on it, one that was blocked stopped short of it. Screen readers
+// get one plain sentence instead.
+import { answerWord, type Decision } from '../site';
+interface Props { ask: string; call: string; decision: Decision; reason?: string }
+const { ask, call, decision, reason = '' } = Astro.props;
+---
+<li class="row" data-decision={decision}>
+  <span class="sr">{ask}: {answerWord[decision]}{reason && `, ${reason}`}.</span>
+  <span class="row__track" aria-hidden="true">
+    <span class="row__pos"><code class="row__call">{call.replace('(', '(\u200b')}</code></span>
+    <span class="row__line"></span>
+  </span>
+  <span class="row__out" aria-hidden="true"><b>{answerWord[decision]}</b><small>{reason || 'the tool ran'}</small></span>
+</li>

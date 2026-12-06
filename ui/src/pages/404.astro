@@ -1,0 +1,19 @@
+---
+import Row from '../components/Row.astro';
+import Base from '../layouts/Base.astro';
+import { path } from '../site';
+---
+<Base title="Page not found: Veto" description="This address does not lead anywhere on the Veto site. Go back to the start to see what Veto does and how to set it up.">
+  <section class="lost" aria-labelledby="lost-title">
+    <h1 id="lost-title">This one didn’t get through.</h1>
+    <p class="lede">There is no page at this address.</p>
+    <figure class="panel panel--run" aria-label="Your request">
+      <p class="panel__heads" aria-hidden="true"><span>You</span><span>This site</span></p>
+      <ul class="rows"><Row ask="Open this page" call="open_page(this_address)" decision="block" reason="it does not exist" /></ul>
+    </figure>
+    <a class="button" href={path()}><span>Back to the start</span></a>
+  </section>
+  <script>
+    import '../motion';
+  </script>
+</Base>
