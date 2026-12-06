@@ -5,7 +5,7 @@ import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
 import Row from '../components/Row.astro';
 import Base from '../layouts/Base.astro';
-import { answerWord, links, path, play, reasonFor, short, signature, veto } from '../site';
+import { answerWord, external, links, path, play, reasonFor, short, signature, veto } from '../site';
 
 const hero = play(['lookup', 'refund-40', 'refund-250', 'refund-900', 'email-stranger']);
 const example = play(['refund-40', 'lookup', 'refund-40']);
@@ -221,7 +221,7 @@ const n = (v: number) => v.toLocaleString('en-US');
         <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks</span></li>
         <li><b>{r.calls}</b><span>test calls, run on every push</span></li>
       </ul>
-      <p class="note">One laptop server, runs in memory. We wrote the test calls ourselves. <a class="inline" href={links.evals}>Test log</a> <a class="inline" href={links.benchmarks}>Benchmarks</a></p>
+      <p class="note">One laptop server, runs in memory. We wrote the test calls ourselves. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a></p>
     </div>
   </section>
 

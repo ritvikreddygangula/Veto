@@ -2,7 +2,7 @@
 import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
 import Base from '../layouts/Base.astro';
-import { links } from '../site';
+import { links, external } from '../site';
 
 type Block = { code: string; label: string; output?: boolean };
 type Step = { id: string; title: string; text: string; blocks: Block[]; after?: string };
@@ -123,7 +123,7 @@ uv run veto serve --store postgres \\
         <h2>Before you put it online</h2>
         <p>Veto has no login. It listens only on your own machine by default. Keep it on a private network, and don’t expose it to the internet.</p>
         <p>It stores call arguments and results as they are, so don’t send it secrets.</p>
-        <p><a class="inline" href={links.github}>The full guide is on GitHub</a></p>
+        <p><a class="inline" href={links.github} {...external}>The full guide is on GitHub</a></p>
       </aside>
     </div>
   </div>

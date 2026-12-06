@@ -213,6 +213,22 @@ test('text is readable in both themes', async () => {
   }
 });
 
+test('links that leave the site open in a new tab, and say so', async () => {
+  for (const path of ['/', '/start/', '/no/such/page/']) {
+    const { page, close } = await open(path);
+    const out = await page.$$eval('a[href^="http"]', (as) => as.filter((a) => new URL(a.href).origin !== location.origin).map((a) => ({
+      href: a.href, target: a.target, rel: a.rel, said: document.getElementById(a.getAttribute('aria-describedby'))?.textContent,
+    })));
+    assert.ok(out.length > 0, path);
+    for (const a of out) {
+      assert.equal(a.target, '_blank', `${path} ${a.href}`);
+      assert.match(a.rel, /noopener/, a.href);
+      assert.equal(a.said, 'Opens in a new tab', a.href);
+    }
+    await close();
+  }
+});
+
 test('the setup page marks the step being read', async () => {
   const { page, close } = await open('/start/');
   for (const id of ['guard', 'test', 'mcp']) {

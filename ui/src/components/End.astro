@@ -1,7 +1,7 @@
 ---
 // The closing call to action and the footer, shared by every page.
 import Copy from './Copy.astro';
-import { links, path } from '../site';
+import { links, path, external } from '../site';
 interface Props { next: { label: string; href: string } }
 const { next } = Astro.props;
 ---
@@ -30,10 +30,10 @@ const { next } = Astro.props;
   <nav class="foot__col" aria-label="Code">
     <p>Code</p>
     <ul>
-      <li><a class="link" href={links.github}>GitHub</a></li>
-      <li><a class="link" href={links.pypi}>PyPI</a></li>
-      <li><a class="link" href={links.evals}>Test log</a></li>
-      <li><a class="link" href={links.benchmarks}>Benchmarks</a></li>
+      <li><a class="link" href={links.github} {...external}>GitHub</a></li>
+      <li><a class="link" href={links.pypi} {...external}>PyPI</a></li>
+      <li><a class="link" href={links.evals} {...external}>Test log</a></li>
+      <li><a class="link" href={links.benchmarks} {...external}>Benchmarks</a></li>
     </ul>
   </nav>
   <p class="foot__legal">Free and open source, MIT license</p>

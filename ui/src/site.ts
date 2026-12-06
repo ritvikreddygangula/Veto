@@ -62,3 +62,8 @@ export function short(call: { tool: string; args: Record<string, unknown> }) {
   const k = keyArg[call.tool];
   return k && k in call.args ? `${call.tool}(${JSON.stringify(call.args[k])})` : signature(call);
 }
+
+/** For links that leave the site: a new tab, no access back to this page, and a spoken note. */
+export const external = { target: '_blank', rel: 'noopener noreferrer', 'aria-describedby': 'new-tab' } as const;
+const outside = (href: string) => /^https?:/.test(href);
+export const away = (href: string) => (outside(href) ? external : {});

@@ -2,7 +2,7 @@
 import '../styles/site.css';
 import archivo from '../fonts/archivo-100_900-normal.woff2?url';
 import newsreader from '../fonts/newsreader-200_800-normal.woff2?url';
-import { links, path } from '../site';
+import { away, links, path } from '../site';
 
 interface Props { title: string; description: string; current?: 'home' | 'start' | 'none' }
 const { title, description, current = 'none' } = Astro.props;
@@ -79,10 +79,11 @@ const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
+    <span id="new-tab" hidden>Opens in a new tab</span>
     <header class="top" data-top>
       <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
       <nav class="top__nav" aria-label="Main">
-        {nav.map(([label, href]) => <a class="link" href={href}>{label}</a>)}
+        {nav.map(([label, href]) => <a class="link" href={href} {...away(href)}>{label}</a>)}
       </nav>
       <div class="top__end">
         <button type="button" class="theme" data-theme-toggle aria-label="Dark mode" aria-pressed="false"><i aria-hidden="true"></i></button
@@ -91,7 +92,7 @@ const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path
       <details class="top__menu" data-menu>
         <summary>Menu</summary>
         <nav aria-label="Main, on small screens">
-          {nav.map(([label, href]) => <a href={href}>{label}</a>)}
+          {nav.map(([label, href]) => <a href={href} {...away(href)}>{label}</a>)}
         </nav>
       </details>
     </header>
