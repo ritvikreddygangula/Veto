@@ -395,7 +395,7 @@ def test_refusals_and_failures_go_back_to_the_model(
     assert "no order Z-9" in results[0]
     assert "no argument named order" in results[1]
     assert "unknown tool" in results[2]
-    assert "approval required by Veto" in results[4]
+    assert results[4].startswith("Veto is holding the issue_refund call for human approval")
 
 
 def test_api_key_reaches_neither_the_cassette_nor_the_server(

@@ -136,9 +136,10 @@ class ModelError(Exception):
 class ToolRefused(Exception):
     """A tool that runs elsewhere (over MCP) answered with an error the model should read."""
 
-    def __init__(self, outcome: str, text: str) -> None:
+    def __init__(self, outcome: str, text: str, policies: tuple[str, ...] = ()) -> None:
         super().__init__(text)
         self.outcome = outcome
+        self.policies = policies  # shown on the terminal line; the model reads only the text
 
 
 class ToolsUnavailable(Exception):
@@ -325,7 +326,9 @@ def call_tool(tools: dict[str, Callable[..., Any]], name: str, raw_args: Any) ->
     except (VetoUnavailable, ToolsUnavailable):
         raise
     except ToolRefused as exc:
-        return _report(name, exc.outcome, shown, str(exc))
+        ids = f" [{', '.join(exc.policies)}]" if exc.policies else ""
+        _report(name, exc.outcome, shown, f"{exc}{ids}")
+        return str(exc)
     except VetoBlocked as exc:
         return _report(name, "blocked", shown, str(exc))
     except ApprovalRequired as exc:
