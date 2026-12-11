@@ -50,9 +50,9 @@ def make_guard(run: Run, tool: str | None) -> GuardDecorator:
                 )
                 return fn(*args, **kwargs)
             if decision.decision == "block":
-                raise VetoBlocked(decision.violations, decision.call_id)
+                raise VetoBlocked(decision.violations, decision.call_id, name)
             if decision.decision == "require_approval":
-                raise ApprovalRequired(decision.violations, decision.call_id)
+                raise ApprovalRequired(decision.violations, decision.call_id, name)
             try:
                 value = fn(*args, **kwargs)
             except Exception as exc:
