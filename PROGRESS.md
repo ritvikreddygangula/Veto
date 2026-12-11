@@ -486,3 +486,14 @@ Only real measurements, with the command, date and hardware.
 - Publishing: merging to main now publishes a new SDK version, at your request. `publish-sdk.yml` runs on pushes to main that touch `sdk/python/`. It asks PyPI whether the version exists (200 skips, 404 publishes, anything else fails), then tests, builds, waits for your approval in the `pypi` environment, publishes, and tags the commit `veto-guard-v<version>`. The tag trigger is gone. The PyPI trusted publisher needs no change: the workflow file and environment names are the same.
 - Your step: after merging this branch, approve the publish-sdk run in the Actions tab. That publishes 0.2.0.
 
+
+### 2026-12-10: Roadmap for learning rules from admin feedback (`docs/learning-roadmap`)
+
+- Planned the ideas in `future_plans.md` as 8 features, one branch each, in `docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`: approvals that resolve, a rule assistant, admin intent and feedback, versioned rules, trusted facts, shadow testing, rule suggestions, bounded auto-activation.
+- Changed from `future_plans.md`, at your request or for safety:
+  - added the rule assistant (plain-English drafts, rule health checks, fixes for test misses), so writing CEL is less work
+  - moved versioned rules ahead of suggestions, so accepting one has a safe on and off switch
+  - made trusted facts a feature of its own, so "verified" can't come from the agent
+- Rule added: every branch and session appends here.
+- Also this session (merged before this branch): `for_model()` in the SDK, `make chat`, publish-on-merge for the SDK, and a shorter README. Commits no longer carry a Claude co-author line (set in `~/.claude/settings.json`).
+- Next step: the detailed plan for `feat/approvals`.
