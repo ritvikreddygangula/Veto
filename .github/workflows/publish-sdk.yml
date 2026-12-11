@@ -1,31 +1,58 @@
 # Publish veto-guard to PyPI with Trusted Publishing: no API token exists anywhere.
-# Release: bump version in sdk/python/pyproject.toml, merge, then
-#   git tag veto-guard-v<version> && git push origin veto-guard-v<version>
-# and approve the run in the Actions tab (the `pypi` environment requires a reviewer).
+# Release: bump version in sdk/python/pyproject.toml (and veto_guard/__init__.py) and merge.
+# The run waits in the `pypi` environment until a reviewer approves it in the Actions tab,
+# then tags the commit veto-guard-v<version>. A version already on PyPI is skipped, so SDK
+# changes merged without a bump publish nothing. Run it by hand from Actions to retry.
 name: publish-sdk
 
 on:
   push:
-    tags: ["veto-guard-v*"]
+    branches: [main]
+    paths: ["sdk/python/**", ".github/workflows/publish-sdk.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
 jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version already on PyPI?
+        id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('sdk/python/pyproject.toml', 'rb'))['project']['version'])")
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/veto-guard/$version/json")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$status" = "404" ]; then
+            echo "veto-guard $version is not on PyPI yet: publishing"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = "200" ]; then
+            echo "veto-guard $version is already on PyPI: nothing to publish"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "PyPI answered $status for veto-guard $version" >&2
+            exit 1
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.new == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
-      - name: Tag must match the package version
-        run: |
-          version=$(python3 -c "import tomllib; print(tomllib.load(open('sdk/python/pyproject.toml', 'rb'))['project']['version'])")
-          if [ "$GITHUB_REF_NAME" != "veto-guard-v$version" ]; then
-            echo "tag $GITHUB_REF_NAME does not match sdk/python version $version" >&2
-            exit 1
-          fi
       - name: Test the SDK
         run: make install && make sdk-test
       - name: Build
@@ -59,3 +86,17 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  tag:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          git tag "veto-guard-v${VERSION}" "$GITHUB_SHA"
+          git push origin "veto-guard-v${VERSION}"

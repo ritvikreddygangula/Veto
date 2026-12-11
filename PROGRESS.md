@@ -37,7 +37,7 @@ Key files:
 
 ## Release checklist (yours)
 
-`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. Version 0.1.0 is live on PyPI (checked 2026-12-03 by installing it in a clean environment). For the next release, bump the version in `sdk/python/pyproject.toml`, merge, and repeat step 4 with the new number.
+`veto-guard` is published by `.github/workflows/publish-sdk.yml` through PyPI Trusted Publishing, so no API token exists anywhere. Version 0.1.0 is live on PyPI (checked 2026-12-03 by installing it in a clean environment). For the next release, bump the version in `sdk/python/pyproject.toml` and `veto_guard/__init__.py` and merge. Since 2026-12-10 the merge starts the publish: approve it in the Actions tab, and the workflow tags the commit `veto-guard-v<version>` itself. Merges that change the SDK without a new version publish nothing. Step 4 below is how 0.1.0 went out, before this.
 
 1. [x] **PyPI pending publisher** (pypi.org, Publishing, with 2FA on). Fill in:
    - Project name: `veto-guard`
@@ -483,5 +483,6 @@ Only real measurements, with the command, date and hardware.
 - MCP server: the refusal text is now `for_model()`. The call id and policy ids moved to `_meta` (`veto-guard/call_id`, `veto-guard/policies`). The agent cassette was regenerated for the new text.
 - `make chat` (`sim/chat.py`): type to a model over the demo shop. After each reply it prints Veto's decision for every call, and a `veto>` line for each block or hold, taken from Veto's record and not from the model.
 - Checked: 647 tests, 114 SDK tests, 32 MCP tests, the demo replay, lint and mypy all pass. Live run on qwen2.5:7b: the model told the user the 250 refund needs approval and the outside email was blocked, with no false claims.
-- Your step: after merging, tag `veto-guard-v0.2.0` to publish the SDK, as in the release checklist.
+- Publishing: merging to main now publishes a new SDK version, at your request. `publish-sdk.yml` runs on pushes to main that touch `sdk/python/`. It asks PyPI whether the version exists (200 skips, 404 publishes, anything else fails), then tests, builds, waits for your approval in the `pypi` environment, publishes, and tags the commit `veto-guard-v<version>`. The tag trigger is gone. The PyPI trusted publisher needs no change: the workflow file and environment names are the same.
+- Your step: after merging this branch, approve the publish-sdk run in the Actions tab. That publishes 0.2.0.
 
