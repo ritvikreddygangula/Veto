@@ -335,3 +335,48 @@ def test_result_the_server_would_refuse_still_reports_succeeded(
     body = _report_body(server)
     assert body["status"] == "succeeded"
     assert len(body["result"]["value"]) <= 4100
+
+
+@pytest.mark.parametrize(
+    ("decision", "exc_type", "opening"),
+    [
+        ("block", VetoBlocked, "Veto blocked the issue_refund call, so it did not run."),
+        (
+            "require_approval",
+            ApprovalRequired,
+            "Veto is holding the issue_refund call for human approval, so it has not run.",
+        ),
+    ],
+)
+def test_denied_calls_explain_themselves_to_the_model(
+    server: FakeServer, make_veto: MakeVeto, decision: str, exc_type: type, opening: str
+) -> None:
+    server.checks = [
+        respond(
+            decision,
+            call_id="call_7",
+            violations=[violation("refund-amount-cap", "Refunds over 500 need a person.")],
+        )
+    ]
+    run = make_veto().run("r")
+
+    @run.guard
+    def issue_refund(amount: float) -> None:
+        return None
+
+    with pytest.raises(exc_type) as info:
+        issue_refund(900.0)
+    assert info.value.tool == "issue_refund"
+    text = info.value.for_model()
+    assert text.startswith(opening)
+    assert "Reason: Refunds over 500 need a person." in text
+    assert "Do not say it happened" in text
+    # Ids are for logs, not for the end user's reply.
+    assert "call_7" not in text and "refund-amount-cap" not in text
+
+
+def test_for_model_without_tool_or_reasons() -> None:
+    exc = VetoBlocked([], "call_1")
+    assert exc.tool is None
+    assert exc.for_model().startswith("Veto blocked this call, so it did not run.")
+    assert "Reason: no reason given." in exc.for_model()

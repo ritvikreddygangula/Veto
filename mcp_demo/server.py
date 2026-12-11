@@ -32,6 +32,8 @@ from veto_guard import ApprovalRequired, Run, Veto, VetoBlocked, VetoError, Veto
 
 DEFAULT_VETO_URL = "http://127.0.0.1:8080"
 OUTCOME_KEY = "veto-guard/outcome"  # blocked, approval required, unavailable or error
+CALL_ID_KEY = "veto-guard/call_id"  # on blocked and approval required only
+POLICIES_KEY = "veto-guard/policies"  # the ids of the policies that stopped the call
 
 
 class Shop:
@@ -78,11 +80,15 @@ def explain_refusals[**P, R](fn: Callable[P, R]) -> Callable[P, R | CallToolResu
 
 
 def _refusal(outcome: str, exc: VetoError) -> CallToolResult:
-    return CallToolResult(
-        content=[TextContent(type="text", text=str(exc))],
-        is_error=True,
-        _meta={OUTCOME_KEY: outcome},
-    )
+    meta: dict[str, Any] = {OUTCOME_KEY: outcome}
+    if isinstance(exc, VetoBlocked | ApprovalRequired):
+        # The model gets a plain account it can pass on to its user. The ids are for programs.
+        text = exc.for_model()
+        meta[CALL_ID_KEY] = exc.call_id
+        meta[POLICIES_KEY] = [v.policy_id for v in exc.violations]
+    else:
+        text = str(exc)
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True, _meta=meta)
 
 
 class StrictServer(MCPServer):

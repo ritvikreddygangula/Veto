@@ -16,7 +16,9 @@ def issue_refund(order_id: str, amount: float) -> dict: ...
 try:
     issue_refund("A-1001", 42.5)
 except VetoBlocked as exc:
-    print(exc)  # feed this back to the model as the tool error
+    tool_result = exc.for_model()  # give this to the model as the tool result
 ```
+
+`for_model()` says which call was stopped, that it did not run, Veto's reason, and that the model should tell the user rather than claim it happened. `ApprovalRequired` has it too. The ids are on `exc.call_id` and `exc.violations`; `str(exc)` is the short form with them.
 
 Depends only on `httpx`. Sync only.

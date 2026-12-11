@@ -14,11 +14,26 @@ class VetoError(Exception):
 
 class _Denied(VetoError):
     verb = "denied"
+    # What happened to the call and what the model should tell its user. {tool} is filled in.
+    outcome = "Veto stopped {tool}, so it did not run."
+    advice = "Tell the user it was stopped and why. Do not say it happened."
 
-    def __init__(self, violations: list[Violation], call_id: str) -> None:
+    def __init__(self, violations: list[Violation], call_id: str, tool: str | None = None) -> None:
         self.violations = list(violations)
         self.call_id = call_id
+        self.tool = tool
         super().__init__(self._render())
+
+    def for_model(self) -> str:
+        """A plain explanation to return to the model as the tool result.
+
+        It says which call was stopped, that it did not run, and Veto's reason, so the model
+        can tell its user what happened instead of claiming the action went through. Policy
+        and call ids are left out: they are in `violations` and `call_id` for your logs.
+        """
+        tool = f"the {self.tool} call" if self.tool else "this call"
+        reasons = " ".join(_sentence(v.message) for v in self.violations) or "no reason given."
+        return f"{self.outcome.format(tool=tool)} Reason: {reasons} {self.advice}"
 
     def _render(self) -> str:
         reasons = "; ".join(f"{v.message} [{v.policy_id}]" for v in self.violations)
@@ -29,16 +44,31 @@ class VetoBlocked(_Denied):
     """The call was blocked. Its str() is meant to go back to the model as the tool error."""
 
     verb = "blocked"
+    outcome = "Veto blocked {tool}, so it did not run."
+    advice = (
+        "Tell the user this action was blocked and why. Do not say it happened, and do not "
+        "retry the same call."
+    )
 
 
 class ApprovalRequired(_Denied):
     """The call needs a human's approval before it can run."""
 
     verb = "approval required"
+    outcome = "Veto is holding {tool} for human approval, so it has not run."
+    advice = (
+        "Tell the user it needs a person's approval and why. Do not say it happened, and do "
+        "not retry it."
+    )
 
     def _render(self) -> str:
         reasons = "; ".join(f"{v.message} [{v.policy_id}]" for v in self.violations)
         return f"approval required by Veto: {reasons or 'no reason given'} (call {self.call_id})"
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
 class VetoUnavailable(VetoError):

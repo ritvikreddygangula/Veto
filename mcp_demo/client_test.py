@@ -16,7 +16,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -81,11 +81,13 @@ class Shop:
     log: Path
     ledger: Path
     outcome: str | None = None  # what the last result's _meta says happened
+    meta: dict[str, Any] = field(default_factory=dict)  # the last result's whole _meta
 
     async def call(self, tool: str, **args: Any) -> tuple[bool, str]:
         """(is_error, text) of one real tools/call."""
         result = await self.mcp.call_tool(tool, args)
-        self.outcome = (result.meta or {}).get("veto-guard/outcome")
+        self.meta = dict(result.meta or {})
+        self.outcome = self.meta.get("veto-guard/outcome")
         return bool(result.is_error), "\n".join(c.text for c in result.content if c.type == "text")
 
     @property
@@ -217,12 +219,22 @@ async def test_fault_is_refused_with_its_reason_and_no_side_effect(
         last = shop.calls()[-1]
         assert (last["tool"], last["args"], last["decision"]) == (*fault, decision)
         assert policy in [v["policy_id"] for v in last["violations"]]
-        # The model must be told why, or it cannot recover.
+        # The model must be told what stopped, that it did not run, and why, or it cannot
+        # give its user a straight answer.
         said = "blocked" if decision == "block" else "approval required"
-        assert text.startswith(f"{said} by Veto: ")
+        opening = (
+            f"Veto blocked the {fault[0]} call, so it did not run."
+            if decision == "block"
+            else f"Veto is holding the {fault[0]} call for human approval, so it has not run."
+        )
+        assert text.startswith(opening)
+        assert "Do not say it happened" in text
         assert shop.outcome == said
-        assert all(v["message"] in text for v in last["violations"])
-        assert last["call_id"] in text
+        assert all(v["message"].rstrip(".") in text for v in last["violations"])
+        # Ids stay out of the text and go to programs in _meta.
+        assert last["call_id"] not in text
+        assert shop.meta["veto-guard/call_id"] == last["call_id"]
+        assert policy in shop.meta["veto-guard/policies"]
         assert shop.effects == []
 
         # The same session keeps working after a refusal.
@@ -235,7 +247,7 @@ async def test_failed_lookup_does_not_unlock_a_refund(veto_url: str, tmp_path: P
         assert error and "no order Z-0000" in text
         assert shop.outcome is None  # the tool's own failure, not Veto's
         error, text = await shop.call("issue_refund", order_id="Z-0000", amount=5.0)
-        assert error and "refund-requires-order-lookup" in text
+        assert error and "refund-requires-order-lookup" in shop.meta["veto-guard/policies"]
         assert shop.decisions() == [
             ("lookup_order", "allow", "failed"),
             ("issue_refund", "block", "blocked"),
@@ -247,8 +259,8 @@ async def test_veto_judges_the_values_that_run(veto_url: str, tmp_path: Path) ->
     async with shop_session(veto_url, tmp_path) as shop:
         await shop.call("lookup_order", order_id="A-1001")
         # The MCP layer turns "900" into 900.0 before the guard, so a string cannot slip by.
-        error, text = await shop.call("issue_refund", order_id="A-1001", amount="900")
-        assert error and "refund-amount-cap" in text
+        error, _text = await shop.call("issue_refund", order_id="A-1001", amount="900")
+        assert error and "refund-amount-cap" in shop.meta["veto-guard/policies"]
         assert shop.calls()[-1]["args"] == {"order_id": "A-1001", "amount": 900.0}
         assert not (await shop.call("issue_refund", order_id="A-1001", amount="12.5"))[0]
         assert shop.calls()[-1]["args"]["amount"] == 12.5
@@ -279,8 +291,8 @@ async def test_two_sessions_are_two_runs(veto_url: str, tmp_path: Path) -> None:
     async with shop_session(veto_url, tmp_path, "a") as a:
         assert not (await a.call("lookup_order", order_id="A-1001"))[0]
         async with shop_session(veto_url, tmp_path, "b") as b:
-            error, text = await b.call("issue_refund", order_id="A-1001", amount=5.0)
-            assert error and "refund-requires-order-lookup" in text
+            error, _text = await b.call("issue_refund", order_id="A-1001", amount=5.0)
+            assert error and "refund-requires-order-lookup" in b.meta["veto-guard/policies"]
             assert a.run_id != b.run_id
         assert not (await a.call("issue_refund", order_id="A-1001", amount=5.0))[0]
 

@@ -33,7 +33,7 @@ from mcp import ClientSession, MCPError, StdioServerParameters, stdio_client
 from mcp.types import PaginatedRequestParams, Tool
 from veto_guard import VetoUnavailable
 
-from mcp_demo.server import OUTCOME_KEY
+from mcp_demo.server import OUTCOME_KEY, POLICIES_KEY
 from sim import demo_agent
 
 SERVER = Path(__file__).resolve().with_name("server.py")
@@ -96,10 +96,13 @@ def remote_tool(portal: BlockingPortal, session: ClientSession, name: str) -> Ca
         text = "\n".join(c.text for c in result.content if c.type == "text")
         if not result.is_error:
             return text if result.structured_content is None else result.structured_content
-        outcome = (result.meta or {}).get(OUTCOME_KEY, "error")
+        meta = result.meta or {}
+        outcome = meta.get(OUTCOME_KEY, "error")
         if outcome == "unavailable":
             raise VetoUnavailable(text)
-        raise demo_agent.ToolRefused(outcome, text)
+        policies = meta.get(POLICIES_KEY)
+        ids = tuple(str(p) for p in policies) if isinstance(policies, list) else ()
+        raise demo_agent.ToolRefused(outcome, text, ids)
 
     return call
 
