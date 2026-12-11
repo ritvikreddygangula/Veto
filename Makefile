@@ -53,6 +53,9 @@ test-pg:
 sim:
 	uv run python sim/generate.py --seed 7 --runs 200 --fault-rate 0.3 --out testdata/traces/generated/seed7.jsonl
 
+chat:
+	uv run python sim/chat.py
+
 demo-agent:
 	uv run python sim/demo_agent.py --replay sim/cassettes/demo.jsonl
 

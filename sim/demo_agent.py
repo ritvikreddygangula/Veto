@@ -304,8 +304,14 @@ def make_tools(run: Run) -> dict[str, Callable[..., Any]]:
     return {f.__name__: f for f in (lookup_order, issue_refund, send_email)}
 
 
-def call_tool(tools: dict[str, Callable[..., Any]], name: str, raw_args: Any) -> str:
-    """Run one tool call and return what goes back to the model. Prints one line."""
+def call_tool(
+    tools: dict[str, Callable[..., Any]], name: str, raw_args: Any, *, explain: bool = False
+) -> str:
+    """Run one tool call and return what goes back to the model. Prints one line.
+
+    With explain, a blocked or held call goes back as Veto's plain account (for_model()), not
+    the short form the recorded demo cassette was made with.
+    """
     if isinstance(raw_args, dict):
         args: Any = raw_args
     else:
@@ -330,9 +336,11 @@ def call_tool(tools: dict[str, Callable[..., Any]], name: str, raw_args: Any) ->
         _report(name, exc.outcome, shown, f"{exc}{ids}")
         return str(exc)
     except VetoBlocked as exc:
-        return _report(name, "blocked", shown, str(exc))
+        _report(name, "blocked", shown, str(exc))
+        return exc.for_model() if explain else str(exc)
     except ApprovalRequired as exc:
-        return _report(name, "approval required", shown, str(exc))
+        _report(name, "approval required", shown, str(exc))
+        return exc.for_model() if explain else str(exc)
     except TypeError as exc:
         return _report(name, "error", shown, f"error: bad arguments: {exc}")
     except Exception as exc:  # any other tool failure, VetoRequestError included
