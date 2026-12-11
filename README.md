@@ -122,8 +122,14 @@ def issue_refund(order_id: str, amount: float) -> dict: ...
 try:
     issue_refund("A-1001", 42.5)
 except (VetoBlocked, ApprovalRequired) as exc:
-    tool_error = str(exc)  # readable reasons, ready to hand back to the model
+    tool_result = exc.for_model()  # hand this back to the model as the tool result
 ```
+
+`exc.for_model()` tells the model which call was stopped, that it did not run, Veto's reason, and to tell the user so rather than claim it happened:
+
+> Veto blocked the send_email call, so it did not run. Reason: Every recipient (to, cc, bcc) must be a single address at exactly @example.com. Tell the user this action was blocked and why. Do not say it happened, and do not retry the same call.
+
+Policy and call ids stay out of that text; they are on `exc.violations` and `exc.call_id` for your logs. `str(exc)` is the short form with the ids.
 
 What the SDK guarantees:
 - **Veto unreachable:** guarded tools raise `VetoUnavailable`. With `fail_mode="open"` they run unchecked, with a warning.
@@ -131,6 +137,14 @@ What the SDK guarantees:
 - **Reporting:** a failed result report never hides the tool's own return value or exception.
 
 `sim/demo_agent.py` runs the same tools under a real LLM through any OpenAI-compatible endpoint, with record and replay cassettes. CI replays it offline.
+
+To talk to a guarded model yourself, start `make run`, then with Ollama:
+
+```bash
+LLM_BASE_URL=http://localhost:11434/v1 make chat   # LLM_MODEL defaults to qwen2.5:7b
+```
+
+After each reply it prints Veto's decision on every tool call. Under the reply, a `veto>` line shows each call Veto blocked or held, taken from Veto's record, so it is right even when the model misreports. `/ticket` sends a ticket with a prompt injection, `/trace` prints the run, `/reset` starts over.
 
 ## MCP
 

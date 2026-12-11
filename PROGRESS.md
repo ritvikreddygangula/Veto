@@ -475,3 +475,13 @@ Only real measurements, with the command, date and hardware.
   - The base path `/Veto/` is gone; links, the sitemap, robots.txt and the share image now point at the new domain.
   - `wrangler deploy --dry-run` reads the config and the 18 built files without errors. The real deploy needs your token, so it has not run.
 - Checked: 13 of 13 browser tests, 7 of 7 workflow tests, 0 type errors.
+
+### 2026-12-10: Veto explains itself to the model, and `make chat` (`feat/chat-demo`)
+
+- Why: in a live test with qwen2.5:7b, the model told the user "I have sent the order details" after Veto blocked the email, and once without calling the tool at all. A chatbot that uses Veto needs a plain account of what was stopped, so it can answer its user honestly.
+- SDK (`veto-guard` 0.2.0): `VetoBlocked` and `ApprovalRequired` carry the tool name and a new `for_model()`. It says which call was stopped, that it did not run, Veto's reason, and to tell the user rather than claim it happened. `str(exc)` is unchanged, so 0.1.0 code keeps working.
+- MCP server: the refusal text is now `for_model()`. The call id and policy ids moved to `_meta` (`veto-guard/call_id`, `veto-guard/policies`). The agent cassette was regenerated for the new text.
+- `make chat` (`sim/chat.py`): type to a model over the demo shop. After each reply it prints Veto's decision for every call, and a `veto>` line for each block or hold, taken from Veto's record and not from the model.
+- Checked: 647 tests, 114 SDK tests, 32 MCP tests, the demo replay, lint and mypy all pass. Live run on qwen2.5:7b: the model told the user the 250 refund needs approval and the outside email was blocked, with no false claims.
+- Your step: after merging, tag `veto-guard-v0.2.0` to publish the SDK, as in the release checklist.
+
