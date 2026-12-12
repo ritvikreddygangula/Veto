@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,7 +12,7 @@ from veto.engine import Violation
 from veto.feedback import FeedbackRecord
 from veto.jsonsafe import ID_PATTERN
 from veto.policy import Policy, PolicyError, parse_policies
-from veto.state.base import CallRecord, PolicyVersion, RunView, ShadowReport
+from veto.state.base import CallRecord, PolicyVersion, RunView, ShadowReport, Suggestion
 
 
 class CheckRequest(BaseModel):
@@ -70,6 +70,36 @@ class ActivateRequest(BaseModel):
 
     actor: str = Field(min_length=1, max_length=128)
     expected_active: str | None = Field(default=None, max_length=200)
+
+
+class SuggestionRequest(BaseModel):
+    """A suggested rule change from `veto suggestions generate`. The server checks it again."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    template: Literal["narrow", "hold"]
+    tool: str = Field(min_length=1, max_length=200)
+    rule_id: str = Field(min_length=1, max_length=200)
+    base_version: str = Field(min_length=1, max_length=200)
+    content: str = Field(max_length=1_048_576)
+    scope: dict[str, Any]
+    reason: str = Field(max_length=2000)
+    feedback_ids: list[Annotated[str, Field(max_length=64)]] = Field(max_length=500)
+    gates: dict[str, Any]
+    author: str = Field(min_length=1, max_length=128)
+
+
+class SuggestionDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reviewer: str = Field(min_length=1, max_length=128)
+    reason: str = Field(default="", max_length=1000)
+
+
+class SuggestionActorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    actor: str = Field(min_length=1, max_length=128)
 
 
 def rfc3339(value: datetime) -> str:
@@ -168,6 +198,33 @@ def version_json(pv: PolicyVersion, *, content: bool = False) -> dict[str, Any]:
     return out
 
 
+def suggestion_json(s: Suggestion, *, stale: bool, content: bool = True) -> dict[str, Any]:
+    """A suggested change. Admin only: its reason quotes what reviewers wrote."""
+    out: dict[str, Any] = {
+        "id": s.id,
+        "status": s.status,
+        "stale": stale,
+        "template": s.template,
+        "tool": s.tool,
+        "rule_id": s.rule_id,
+        "base_version": s.base_version,
+        "candidate_version": s.candidate_version,
+        "scope": s.scope,
+        "reason": s.reason,
+        "feedback_ids": s.feedback_ids,
+        "gates": s.gates,
+        "author": s.author,
+        "created_at": rfc3339(s.created_at),
+        "decided_by": s.decided_by,
+        "decided_at": rfc3339(s.decided_at) if s.decided_at else None,
+        "decision_reason": s.decision_reason,
+        "accepted_version": s.accepted_version,
+    }
+    if content:
+        out["content"] = s.content
+    return out
+
+
 def shadow_report_json(rep: ShadowReport) -> dict[str, Any]:
     """The disagreement report for one candidate. Admin only: it names calls and tools."""
     return {
@@ -179,6 +236,7 @@ def shadow_report_json(rep: ShadowReport) -> dict[str, Any]:
         "first_at": rfc3339(rep.first_at) if rep.first_at else None,
         "last_at": rfc3339(rep.last_at) if rep.last_at else None,
         "truncated": rep.truncated,
+        "unexpected": rep.unexpected,
         "samples": [
             {
                 "call_id": s.call_id,

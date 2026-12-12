@@ -33,7 +33,8 @@ async def stores() -> AsyncIterator[list[PostgresStore]]:
         await s.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
         await conn.execute(
-            "TRUNCATE calls, runs, feedback, policy_activations, shadow_candidates, policy_versions"
+            "TRUNCATE calls, runs, feedback, policy_activations,"
+            " shadow_candidates, suggestions, policy_versions"
         )
     yield made
     for s in made:
@@ -104,7 +105,8 @@ async def test_a_locked_run_does_not_starve_other_runs() -> None:
     await store.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as setup:
         await setup.execute(
-            "TRUNCATE calls, runs, feedback, policy_activations, shadow_candidates, policy_versions"
+            "TRUNCATE calls, runs, feedback, policy_activations,"
+            " shadow_candidates, suggestions, policy_versions"
         )
     await store.check(_inp("busy"), _allow)
     holder = await psycopg.AsyncConnection.connect(URL)

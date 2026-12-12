@@ -7,7 +7,7 @@ import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from ulid import ULID
 
@@ -26,6 +26,7 @@ from veto.state.base import (
     ShadowCandidate,
     ShadowReport,
     ShadowResult,
+    Suggestion,
     check_pending,
     check_reportable,
     json_equal,
@@ -67,6 +68,7 @@ class MemoryStore:
         self._activations: list[Activation] = []
         self._policy_lock = asyncio.Lock()
         self._shadow_sets: list[ShadowCandidate] = []
+        self._suggestions: dict[str, Suggestion] = {}
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -215,6 +217,64 @@ class MemoryStore:
             self._activations.append(Activation(version, active, actor, self._clock()))
             return stored
 
+    async def put_policy_version(self, pv: PolicyVersion) -> PolicyVersion:
+        async with self._policy_lock:
+            stored = self._versions.get(pv.version)
+            if stored is None:
+                stored = replace(pv, created_at=self._clock())
+                self._versions[pv.version] = stored
+            return stored
+
+    async def add_suggestion(self, s: Suggestion) -> Suggestion:
+        if any(o.candidate_version == s.candidate_version for o in self._suggestions.values()):
+            raise ConflictError("this change was already suggested")
+        stored = replace(
+            s,
+            id=str(ULID()),
+            created_at=self._clock(),
+            scope=copy.deepcopy(s.scope),
+            gates=copy.deepcopy(s.gates),
+            feedback_ids=list(s.feedback_ids),
+        )
+        self._suggestions[stored.id] = stored
+        return stored
+
+    async def get_suggestion(self, suggestion_id: str) -> Suggestion:
+        found = self._suggestions.get(suggestion_id)
+        if found is None:
+            raise NotFoundError(f"suggestion {suggestion_id} not found")
+        return found
+
+    async def list_suggestions(
+        self, status: str | None = None, limit: int = 100
+    ) -> list[Suggestion]:
+        rows = [s for s in self._suggestions.values() if status is None or s.status == status]
+        rows.sort(key=lambda s: (s.created_at, s.id), reverse=True)
+        return rows[:limit]
+
+    async def decide_suggestion(
+        self,
+        suggestion_id: str,
+        status: Literal["accepted", "rejected"],
+        reviewer: str,
+        reason: str,
+        accepted_version: str | None = None,
+    ) -> Suggestion:
+        async with self._policy_lock:
+            current = await self.get_suggestion(suggestion_id)
+            if current.status != "proposed":
+                raise ConflictError(f"suggestion is already {current.status}")
+            decided = replace(
+                current,
+                status=status,
+                decided_by=reviewer,
+                decided_at=self._clock(),
+                decision_reason=reason,
+                accepted_version=accepted_version,
+            )
+            self._suggestions[suggestion_id] = decided
+            return decided
+
     async def get_active_policy(self) -> PolicyVersion | None:
         active = self._active_id()
         return None if active is None else self._versions[active]
@@ -245,7 +305,12 @@ class MemoryStore:
     async def get_shadow_candidate(self) -> ShadowCandidate | None:
         return self._shadow_sets[-1] if self._shadow_sets else None
 
-    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+    async def shadow_report(
+        self,
+        version: str,
+        limit: int = 50,
+        expected: Callable[[CallRecord], bool] | None = None,
+    ) -> ShadowReport:
         shadowed = [
             r
             for run in self._runs.values()
@@ -266,6 +331,7 @@ class MemoryStore:
             last_at=max(times, default=None),
             rows=differing[: shadow.SCAN_CAP],
             limit=limit,
+            expected=expected,
         )
 
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
 from veto.state.base import CallRecord, ShadowReport, ShadowSample
@@ -21,6 +21,7 @@ def build_report(
     last_at: datetime | None,
     rows: Sequence[CallRecord],
     limit: int = 50,
+    expected: Callable[[CallRecord], bool] | None = None,
 ) -> ShadowReport:
     """The counting rules of D-045. `rows` are calls the candidate disagreed on (any order).
 
@@ -69,4 +70,5 @@ def build_report(
         last_at=last_at,
         samples=samples,
         truncated=disagreements > len(real),
+        unexpected=None if expected is None else sum(1 for r in real if not expected(r)),
     )

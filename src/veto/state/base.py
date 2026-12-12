@@ -82,6 +82,8 @@ class ShadowReport:
     last_at: datetime | None
     samples: list[ShadowSample]
     truncated: bool
+    # Disagreements a caller's predicate called unexpected (D-050); None without a predicate.
+    unexpected: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +135,31 @@ class ShadowCandidate:
     version: str | None
     actor: str
     at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """A proposed rule change waiting for a person (D-047). `content` is the whole candidate
+    rule set; `candidate_version` is the version the server computed for it."""
+
+    id: str
+    status: Literal["proposed", "accepted", "rejected"]
+    template: str
+    tool: str
+    rule_id: str
+    base_version: str
+    candidate_version: str
+    content: str
+    scope: dict[str, Any]
+    reason: str
+    feedback_ids: list[str]
+    gates: dict[str, Any]
+    author: str
+    created_at: datetime
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    decision_reason: str | None = None
+    accepted_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,8 +269,43 @@ class Store(Protocol):
         decision is untouched. NotFoundError for an unknown call."""
         ...
 
-    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
-        """What candidate `version` decided differently, from the calls it was run on."""
+    async def shadow_report(
+        self,
+        version: str,
+        limit: int = 50,
+        expected: Callable[[CallRecord], bool] | None = None,
+    ) -> ShadowReport:
+        """What candidate `version` decided differently, from the calls it was run on.
+
+        With `expected`, `unexpected` counts the disagreements it rejects."""
+        ...
+
+    async def put_policy_version(self, pv: PolicyVersion) -> PolicyVersion:
+        """Store a version without activating it. An existing id keeps its original row."""
+        ...
+
+    async def add_suggestion(self, s: Suggestion) -> Suggestion:
+        """Store a proposed suggestion; the store sets `id` and `created_at`. ConflictError if
+        one with the same `candidate_version` exists, in any status."""
+        ...
+
+    async def get_suggestion(self, suggestion_id: str) -> Suggestion: ...
+
+    async def list_suggestions(
+        self, status: str | None = None, limit: int = 100
+    ) -> list[Suggestion]:
+        """Newest first, optionally one status."""
+        ...
+
+    async def decide_suggestion(
+        self,
+        suggestion_id: str,
+        status: Literal["accepted", "rejected"],
+        reviewer: str,
+        reason: str,
+        accepted_version: str | None = None,
+    ) -> Suggestion:
+        """Close a proposed suggestion. NotFoundError if unknown; ConflictError unless proposed."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...

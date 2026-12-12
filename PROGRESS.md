@@ -667,3 +667,40 @@ Only real measurements, with the command, date and hardware.
 - Limits you should know: one candidate at a time; shadow evaluation costs another evaluation and a write per check on the same event loop, with no sampling; the report reads at most the newest 5000 disagreements (`truncated` says so); `veto test --feedback` reads at most 500 decisions and uses redacted args; failed or wrong-order lookups are not generated; a candidate is compared by decision, so a change in which rule fires with the same decision is not a disagreement; an idempotent retry is not shadowed again.
 - Not done, by design: suggestions (feature 7), auto-promotion (feature 8), several candidates, sampling, a worker thread for shadow evaluation.
 - Your steps: push `feat/shadow-eval`, open the PR and merge it. To try it: publish a version, roll back to the old one, `veto shadow set <new>`, send traffic, `veto shadow report`; and `veto test --feedback --counterexamples --baseline policies/ --policies <candidate dir>` with `VETO_ADMIN_TOKEN` set.
+
+### 2026-12-16: Plan for `feat/rule-suggestions`
+
+- `feat/shadow-eval` is merged (PR #19). Branched `feat/rule-suggestions` off main and wrote `docs/superpowers/plans/2026-12-16-rule-suggestions.md` (7 tasks). You approved it with "ok".
+
+### 2026-12-16: Rule suggestions (`feat/rule-suggestions`)
+
+- Built, in plan order:
+  - `veto.learn`: scopes with a checked clause builder and a Python mirror (`scope.py`), grouping and the two templates, narrow and hold (`propose.py`), the gates (`gates.py`), the optional model reading (`reasons.py`)
+  - migration 007 (`suggestions`), `Suggestion` and its methods in both stores, `put_policy_version`, `ShadowReport.unexpected` and `Store.shadow_report(..., expected=)`
+  - `POST/GET /v1/suggestions`, `GET /v1/suggestions/{id}` (with `stale` and the shadow state), `POST .../reject`, `.../shadow`, `.../accept`; `VETO_SUGGEST_MIN_SHADOW` (default 20)
+  - `veto suggestions generate|list|show|shadow|accept|reject`, `generate --llm`
+  - decisions D-047 to D-050, README "Rule suggestions"
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 1487 passed, 14 skipped; 135 SDK tests passed; `make validate replay` clean (exact_accuracy 1.000). Postgres 18 on port 54329; the migration tests re-create the schema on an empty database.
+  - The done-when test (`tests/test_done_when_suggestions.py`, both stores): three approvals (150, 200, 250 damaged, verified claim, `category`, `arg_max amount=250`) give one narrow suggestion on `refund-large-needs-approval` with all six gates passed; accept before shadowing is `409 shadow_not_clean`; after 20+ checks it succeeds and is active; a verified damaged 250 is allowed, and 251, 0, -1, 501, another category, no claim, an unverified claim and 251 twice decide exactly as before.
+  - A real run, `veto serve` on Postgres with both tokens, driven with the CLI and a small script: three held refunds approved with `--scope category --max amount=250 --equals category=damaged`; `generate` proposed one suggestion (488 traces, 3 feedback cases, 24 counterexamples, all passed); a second `generate` said `already suggested`; `accept` before shadowing was refused (`0 checks, at least 20 needed`, exit 1); after `shadow` and 12 in-scope or out-of-scope refunds plus 3 boundary runs the report showed 31 checks, 8 disagreements (all `require_approval -> allow`, the 8 in-scope ones), 0 unexpected; `accept` published `sha256:8a09ea04138f` (the seed `sha256:0d2415bf0382` kept); afterwards 250 verified damaged was `allow`, and 251 (twice), another category, no claim and an unverified claim were `require_approval`, 0, -1 and 501 were `block`; a second accept was `409 conflict`. The server log held no traceback and neither token.
+  - `veto test --feedback --counterexamples --baseline <old rules>` against the new rules: 515 cases, 3 mismatches, all the three feedback cases, which the lookup rule blocks because a stored decision is replayed without its earlier lookup (same 3 with the old rules, plus `refund-large-needs-approval` in their list); no counterexample changed.
+- Found and fixed on the way:
+  - the done-when test showed that a decision's own feedback case failed whenever another rule that reads history blocks it in a replay; the gate now judges the suggestion's own decisions on the rule being changed (test first)
+  - a decided suggestion was shown as `STALE` because its base is no longer active after accepting it; stale is now only for proposed ones (test first)
+  - a test for the CLI that reads `VETO_SUGGEST_MIN_SHADOW` started a real server for an empty value, which hung; the case was removed (an empty value is the default)
+  - `sed -i` on macOS needs a suffix argument; a CLI test file imports helpers from `tests/learn`, so the CLI tests live there
+- Rulings I made:
+  - The CLI tests are `tests/learn/test_cli_suggestions.py`, not `tests/test_cli_suggestions.py`: they import the propose-test helpers. Cost if wrong: none.
+  - `GET /v1/suggestions/{id}` carries a `shadow` block (checks, disagreements, unexpected, truncated, minimum, clean) computed with the same predicate accept uses, so `show` and `accept` cannot disagree. The plan took the counts from `GET /v1/shadow`, which has no predicate. Cost if wrong: one extra report read per `show`.
+  - The suggestion's own decisions are judged on the rule being changed (see above), a change to the gate the plan described. Cost if wrong: a candidate that does not fix a decision's own rule but whose case is blocked by another rule would pass this check; the traces and counterexamples still run.
+  - The server also wants the named `rule_id` to be the rule that changed, and checks locked rules first. Cost if wrong: none.
+  - The stored version's author is whoever ran `generate`; the activation's actor is the reviewer who accepted. Cost if wrong: `veto policies list` shows the suggester as the version's author.
+  - `VETO_SUGGEST_MIN_SHADOW` takes digits only (0 allowed); an empty value is the default; anything else exits 2.
+- Deferred minors:
+  - `POST .../shadow` re-stores the candidate version it just read (a no-op by design); harmless, could go.
+  - The CLI prints reviewers' reasons as typed; a reason with terminal escape codes would reach the admin's terminal.
+  - Feedback cases are replayed without the history the decision had, so rules about earlier calls block them (the 3 mismatches above); generating the missing lookup is feature-6 territory.
+- Limits you should know: gate results are what the admin client sent (the server checks the rule set, not your traces); the shadow gate is the one thing it cannot be talked out of; one candidate at a time, so suggestions are shadowed one after another; `generate` reads at most 500 decisions; scopes are equality and ceilings only, no agent scopes, lists or ranges on several fields; a suggestion is stale after any publish, even an unrelated one; the minimum of 20 checks needs traffic, and a quiet tool never reaches it (publish by hand then).
+- Not done, by design: auto-activation and the watch-and-roll-back loop (feature 8), other templates, suggestions touching several rules, running `generate` inside the server.
+- Your steps: push `feat/rule-suggestions`, open the PR and merge it. To try it: set both tokens, approve three similar held calls with `veto approvals approve --scope category --max ... --equals ...`, then `veto suggestions generate --traces <dir>`, `show`, `shadow`, send traffic, `accept`.

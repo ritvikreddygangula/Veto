@@ -91,3 +91,28 @@ def test_nothing_shadowed_gives_zeros() -> None:
     rep = build_report(CAND, checks=0, disagreements=0, first_at=None, last_at=None, rows=[])
     assert (rep.checks, rep.disagreements, rep.first_at, rep.last_at) == (0, 0, None, None)
     assert rep.by_rule == {} and rep.by_change == {} and rep.samples == []
+
+
+def test_unexpected_counts_only_real_disagreements_the_predicate_rejects() -> None:
+    rows = [
+        _call(1, "require_approval", ("held",), "allow", ()),
+        _call(2, "require_approval", ("held",), "allow", ()),
+        _call(3, "allow", (), "block", ("hard",)),
+        _call(4, "allow", (), "allow", ()),  # not a disagreement: never counted
+    ]
+    rep = build_report(
+        CAND,
+        checks=9,
+        disagreements=3,
+        first_at=T0,
+        last_at=T0,
+        rows=rows,
+        expected=lambda r: r.call_id != "call_003",
+    )
+    assert rep.unexpected == 1
+
+
+def test_unexpected_is_none_without_a_predicate() -> None:
+    rows = [_call(1, "require_approval", ("held",), "allow", ())]
+    rep = build_report(CAND, checks=1, disagreements=1, first_at=T0, last_at=T0, rows=rows)
+    assert rep.unexpected is None
