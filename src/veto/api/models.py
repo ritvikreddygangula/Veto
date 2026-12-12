@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from veto.engine import Violation
+from veto.feedback import FeedbackRecord
 from veto.jsonsafe import ID_PATTERN
 from veto.policy import Policy
 from veto.state.base import CallRecord, RunView
@@ -38,6 +39,9 @@ class ApprovalDecisionRequest(BaseModel):
 
     reviewer: str = Field(min_length=1, max_length=128)
     reason: str = Field(default="", max_length=1000)
+    # No default: a bare yes or no is not accepted (D-034).
+    scope: Literal["this_call", "category", "suggest"]
+    conditions: dict[str, Any] | None = None
 
 
 def rfc3339(value: datetime) -> str:
@@ -91,6 +95,28 @@ def approval_json(rec: CallRecord) -> dict[str, Any]:
         "args": rec.args,
         "violations": [violation_json(v) for v in rec.violations],
         "created_at": rfc3339(rec.created_at),
+    }
+
+
+def feedback_json(row: FeedbackRecord) -> dict[str, Any]:
+    """A stored decision. Admin only. Its args were redacted before they were stored."""
+    e = row.entry
+    return {
+        "feedback_id": row.feedback_id,
+        "call_id": e.call_id,
+        "run_id": e.run_id,
+        "agent_id": e.agent_id,
+        "tool": e.tool,
+        "args": e.args,
+        "policy_version": e.policy_version,
+        "violations": e.violations,
+        "outcome": e.outcome,
+        "reviewer": e.reviewer,
+        "reason": e.reason,
+        "scope": e.scope,
+        "conditions": e.conditions.to_json(),
+        "learnable": e.learnable,
+        "created_at": rfc3339(row.created_at),
     }
 
 

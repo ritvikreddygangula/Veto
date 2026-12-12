@@ -12,7 +12,7 @@ from veto.state.memory import MemoryStore
 
 TOKEN = "admin-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-REVIEW = {"reviewer": "dana", "reason": "damaged item"}
+REVIEW = {"reviewer": "dana", "reason": "damaged item", "scope": "this_call"}
 
 
 @pytest.fixture
@@ -149,7 +149,9 @@ async def test_bad_decision_bodies_are_400(api: httpx.AsyncClient, body: dict[st
 
 async def test_reason_is_optional(api: httpx.AsyncClient) -> None:
     call_id = await _held_refund(api)
-    resp = await api.post(f"/v1/calls/{call_id}/approve", headers=AUTH, json={"reviewer": "d"})
+    resp = await api.post(
+        f"/v1/calls/{call_id}/approve", headers=AUTH, json={"reviewer": "d", "scope": "this_call"}
+    )
     assert resp.status_code == 200
     assert resp.json()["review_reason"] == ""
 

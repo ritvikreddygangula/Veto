@@ -89,7 +89,12 @@ class FakeStore:
             self._calls[call_id] = new
 
     async def decide_approval(
-        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+        self,
+        call_id: str,
+        outcome: Outcome,
+        reviewer: str,
+        reason: str,
+        feedback: Any = None,
     ) -> CallRecord:
         async with self._lock:
             rec = self._calls.get(call_id)
@@ -102,6 +107,12 @@ class FakeStore:
             self._runs[rec.run_id].calls[rec.seq - 1] = new
             self._calls[call_id] = new
             return new
+
+    async def list_feedback(self, **_: Any) -> list[Any]:
+        return []
+
+    async def purge_feedback(self, before: datetime) -> int:
+        return 0
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [r for r in self._calls.values() if r.status == "pending_approval"]

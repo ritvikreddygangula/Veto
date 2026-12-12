@@ -11,6 +11,7 @@ from typing import Any
 
 from ulid import ULID
 
+from veto.feedback import FeedbackEntry, FeedbackRecord
 from veto.state.base import (
     CallRecord,
     CheckInput,
@@ -52,6 +53,7 @@ class MemoryStore:
         self._runs: dict[str, _Run] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._call_run: dict[str, str] = {}
+        self._feedback: list[FeedbackRecord] = []
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -120,7 +122,12 @@ class MemoryStore:
             )
 
     async def decide_approval(
-        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+        self,
+        call_id: str,
+        outcome: Outcome,
+        reviewer: str,
+        reason: str,
+        feedback: FeedbackEntry | None = None,
     ) -> CallRecord:
         run_id = self._call_run.get(call_id)
         if run_id is None:
@@ -130,15 +137,36 @@ class MemoryStore:
             i = run.index[call_id]
             rec = run.records[i]
             check_pending(rec.status)
+            now = self._clock()
             decided = replace(
-                rec,
-                status=outcome,
-                reviewer=reviewer,
-                review_reason=reason,
-                reviewed_at=self._clock(),
+                rec, status=outcome, reviewer=reviewer, review_reason=reason, reviewed_at=now
+            )
+            row = (
+                None
+                if feedback is None
+                else FeedbackRecord(str(ULID()), now, copy.deepcopy(feedback))
             )
             run.records[i] = decided
+            if row is not None:
+                self._feedback.append(row)
             return _copy(decided)
+
+    async def list_feedback(
+        self, *, tool: str | None = None, scope: str | None = None, limit: int = 100
+    ) -> list[FeedbackRecord]:
+        rows = [
+            r
+            for r in self._feedback
+            if (tool is None or r.entry.tool == tool) and (scope is None or r.entry.scope == scope)
+        ]
+        rows.sort(key=lambda r: (r.created_at, r.feedback_id), reverse=True)
+        return copy.deepcopy(rows[:limit])
+
+    async def purge_feedback(self, before: datetime) -> int:
+        kept = [r for r in self._feedback if r.created_at >= before]
+        removed = len(self._feedback) - len(kept)
+        self._feedback = kept
+        return removed
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [

@@ -12,13 +12,14 @@ import sys
 
 import uvicorn
 
-from veto import approvals_cli
+from veto import approvals_cli, feedback_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
 from veto.assist.suggest import suggest
 from veto.config import parse_duration_ms
 from veto.engine import Engine
+from veto.feedback import parse_redact_paths
 from veto.logging import configure_logging
 from veto.policy import PolicyError, load_policies
 from veto.replay.metrics import Summary, summarize
@@ -98,6 +99,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     approvals_cli.add_parser(sub)
     assist_cli.add_parser(sub)
+    feedback_cli.add_parser(sub)
     return parser
 
 
@@ -134,6 +136,10 @@ def _serve(
     webhook = os.environ.get("VETO_APPROVAL_WEBHOOK") or None
     public_url = os.environ.get("VETO_PUBLIC_URL") or None
     try:
+        try:
+            feedback_redact = parse_redact_paths(os.environ.get("VETO_FEEDBACK_REDACT"))
+        except ValueError as exc:
+            raise ValueError(f"VETO_FEEDBACK_REDACT: {exc}") from None
         if webhook:
             parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
         if public_url:
@@ -194,6 +200,7 @@ def _serve(
                 engine,
                 store,
                 admin_token=admin_token,
+                feedback_redact=feedback_redact,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
             ),
             host=host,
@@ -275,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
+    if args.command == "feedback":
+        return feedback_cli.run_feedback(args)
     if args.command == "rules":
         return assist_cli.run_rules(args)
     if args.command == "approvals":

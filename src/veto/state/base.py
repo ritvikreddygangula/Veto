@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
 from veto.engine import Attempt, Decision, HistoryEntry, RunState, Violation
+from veto.feedback import FeedbackEntry, FeedbackRecord
 
 # Statuses of calls that may have run. A denied or still-pending call never did.
 HISTORY_STATUSES = frozenset({"allowed", "approved", "succeeded", "failed"})
@@ -92,13 +93,30 @@ class Store(Protocol):
     async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None: ...
 
     async def decide_approval(
-        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+        self,
+        call_id: str,
+        outcome: Outcome,
+        reviewer: str,
+        reason: str,
+        feedback: FeedbackEntry | None = None,
     ) -> CallRecord:
-        """Approve or deny a call held for approval.
+        """Approve or deny a call held for approval, and keep `feedback` with the decision.
 
         Raises NotFoundError for an unknown call and ConflictError unless the call is still
-        pending approval, so of two admins deciding at once exactly one wins.
+        pending approval, so of two admins deciding at once exactly one wins and exactly one
+        feedback row exists. The status change and the row happen together or not at all.
+        The HTTP API always passes feedback; None writes no row.
         """
+        ...
+
+    async def list_feedback(
+        self, *, tool: str | None = None, scope: str | None = None, limit: int = 100
+    ) -> list[FeedbackRecord]:
+        """Stored decisions, newest first (ties by feedback id), optionally by tool and scope."""
+        ...
+
+    async def purge_feedback(self, before: datetime) -> int:
+        """Delete feedback created before `before`; return how many rows. Calls are untouched."""
         ...
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:

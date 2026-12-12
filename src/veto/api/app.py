@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from time import perf_counter_ns
@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 
 from veto.api.admin import make_admin_guard
 from veto.api.body import parse_body
-from veto.api.errors import install_error_handlers, store_errors
+from veto.api.errors import ApiError, install_error_handlers, store_errors
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
     ApprovalDecisionRequest,
@@ -23,12 +23,22 @@ from veto.api.models import (
     call_json,
     call_status_json,
     check_json,
+    feedback_json,
     policies_json,
     run_json,
+    violation_json,
 )
 from veto.api.notify import Notifier, safely
 from veto.engine import Call, Engine, RunState
-from veto.state.base import CheckInput, Decided, Outcome, Store, utc_now
+from veto.feedback import (
+    SCOPES,
+    Conditions,
+    FeedbackEntry,
+    conditions_hold,
+    parse_conditions,
+    redact_args,
+)
+from veto.state.base import CheckInput, Decided, Outcome, Store, check_pending, utc_now
 
 
 def create_app(
@@ -38,6 +48,7 @@ def create_app(
     clock: Callable[[], datetime] = utc_now,
     admin_token: str | None = None,
     notifier: Notifier | None = None,
+    feedback_redact: Sequence[str] = (),
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
@@ -104,14 +115,53 @@ def create_app(
         pending = await store.list_pending(limit)
         return JSONResponse({"approvals": [approval_json(r) for r in pending]})
 
+    def intent_error(message: str) -> ApiError:
+        return ApiError(400, "invalid_intent", message)
+
     async def decide(call_id: str, request: Request, outcome: Outcome) -> JSONResponse:
         body = await parse_body(request, ApprovalDecisionRequest)
         with store_errors():
-            record = await store.decide_approval(call_id, outcome, body.reviewer, body.reason)
+            held = await store.get_call(call_id)
+            check_pending(held.status)  # a decided call is a 409, whatever the intent says
+            run = await store.get_run(held.run_id)
+        conditions = Conditions({}, {}, None)
+        if body.scope == "category":
+            try:
+                conditions = parse_conditions(body.conditions)
+            except ValueError as exc:
+                raise intent_error(str(exc)) from None
+            if conditions.empty:
+                raise intent_error(
+                    "category needs at least one condition (arg_max, arg_equals, agent_id)"
+                )
+            why = conditions_hold(conditions, held.args, run.agent_id)
+            if why is not None:
+                raise intent_error(f"the conditions do not describe this call: {why}")
+        elif body.conditions is not None:
+            raise intent_error(f"conditions only go with scope category, not {body.scope}")
+        entry = FeedbackEntry(
+            call_id=held.call_id,
+            run_id=held.run_id,
+            agent_id=run.agent_id,
+            tool=held.tool,
+            args=redact_args(held.args, feedback_redact),
+            policy_version=held.policy_version,
+            violations=[violation_json(v) for v in held.violations],
+            outcome=outcome,
+            reviewer=body.reviewer,
+            reason=body.reason,
+            scope=body.scope,
+            conditions=conditions,
+        )
+        with store_errors():
+            record = await store.decide_approval(
+                call_id, outcome, body.reviewer, body.reason, entry
+            )
         request.state.log_fields = {
             "run_id": record.run_id,
             "call_id": record.call_id,
             "outcome": outcome,
+            "scope": body.scope,
         }
         return JSONResponse(call_json(record))
 
@@ -122,6 +172,15 @@ def create_app(
     @app.post("/v1/calls/{call_id}/deny", dependencies=admin)
     async def deny(call_id: str, request: Request) -> JSONResponse:
         return await decide(call_id, request, "denied")
+
+    @app.get("/v1/feedback", dependencies=admin)
+    async def list_feedback(
+        tool: str | None = Query(None, max_length=128),
+        scope: str | None = Query(None, pattern="^(" + "|".join(SCOPES) + ")$"),
+        limit: int = Query(100, ge=1, le=500),
+    ) -> JSONResponse:
+        rows = await store.list_feedback(tool=tool, scope=scope, limit=limit)
+        return JSONResponse({"feedback": [feedback_json(r) for r in rows]})
 
     @app.get("/v1/calls/{call_id}")
     async def get_call(call_id: str) -> JSONResponse:

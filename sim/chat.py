@@ -10,7 +10,7 @@ Config (environment): LLM_BASE_URL (required), LLM_MODEL (default qwen2.5:7b), L
 (optional), VETO_URL (default http://127.0.0.1:8080). NO_COLOR turns colors off.
 CHAT_APPROVAL_WAIT is how many seconds a held refund waits for a person (default 120, 0 means
 do not wait). Start the server with VETO_ADMIN_TOKEN set, then in another terminal run
-`veto approvals approve <call_id>` (or `deny`) with the same token to answer it.
+`veto approvals approve <call_id> --scope this_call` (or `deny`) with the same token to answer it.
 
 After every reply it prints what Veto decided for each tool call, and, under the model's
 reply, a `veto>` line for every call Veto blocked or held. That line comes from Veto's record,
@@ -80,7 +80,8 @@ class Chat:
     def announce_wait(self, call_id: str, tool: str) -> None:
         print(
             f"  {self.s.decision['require_approval']}waiting for approval: {tool}{self.s.reset}"
-            f"  {self.s.dim}run: veto approvals approve {call_id}   (or deny){self.s.reset}",
+            f"  {self.s.dim}run: veto approvals approve {call_id} --scope this_call"
+            f"   (or deny){self.s.reset}",
             flush=True,
         )
 

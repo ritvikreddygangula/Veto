@@ -81,9 +81,28 @@ A rule with `effect: require_approval` holds the call until a person decides. St
 export VETO_ADMIN_TOKEN=pick-a-long-random-string
 uv run veto serve &
 uv run veto approvals list
-uv run veto approvals approve call_01J... --reviewer dana --reason "damaged item"
-uv run veto approvals deny call_01J... --reason "not damaged"
+uv run veto approvals approve call_01J... --scope this_call --reviewer dana --reason "damaged item"
+uv run veto approvals deny call_01J... --scope this_call --reason "not damaged"
 ```
+
+Every decision says what it means with `--scope`, and a bare yes or no is refused:
+
+| `--scope` | Meaning |
+|---|---|
+| `this_call` | Just this call. Stored as feedback, marked not for learning. |
+| `category` | Calls like this one. Needs `--max NAME=NUMBER`, `--equals NAME=VALUE` or `--agent ID` (repeat as needed), and the call must itself fit them. |
+| `suggest` | Feedback for a later rule proposal. Changes no rule. |
+
+```bash
+uv run veto approvals approve call_01J... --scope category --max amount=500 --agent support-bot
+uv run veto feedback list
+```
+
+```
+01M9NWDGN022VE6ZG97Q5NJETC  approved  category  issue_refund  dana  damaged item
+```
+
+Each decision is kept as feedback, apart from run history, with the call's arguments, the rule version, the rules that held it, who decided, why and the scope. Set `VETO_FEEDBACK_REDACT=card.number,customer.email` (dotted paths into the arguments) to drop those keys before they are stored; the `reason` text is not scanned, so keep secrets out of it. Delete old feedback from cron with `veto feedback purge --older-than-days 90 --database-url ...` (or set `VETO_FEEDBACK_RETENTION_DAYS`). `GET /v1/feedback?tool=&scope=` needs the admin token.
 
 Without `VETO_ADMIN_TOKEN` the approval endpoints answer 503 and nothing can be approved. An approval covers that one call and its arguments, nothing else: an identical second call is held again. Deciding a call twice, or one that was not held, is a 409.
 
