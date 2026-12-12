@@ -497,3 +497,10 @@ Only real measurements, with the command, date and hardware.
 - Rule added: every branch and session appends here.
 - Also this session (merged before this branch): `for_model()` in the SDK, `make chat`, publish-on-merge for the SDK, and a shorter README. Commits no longer carry a Claude co-author line (set in `~/.claude/settings.json`).
 - Next step: the detailed plan for `feat/approvals`.
+
+### 2026-12-12: Plan for `feat/approvals`
+
+- Branched `feat/approvals` off main (66d3a5f). Wrote the detailed TDD plan: `docs/superpowers/plans/2026-12-12-approvals.md` (8 tasks: migration, stores, admin auth, endpoints, SDK resume, webhook, CLI, demo and docs).
+- Decisions proposed in the plan, waiting for your OK: one shared admin token with a self-declared reviewer (D-027), a token-free agent status route `GET /v1/calls/{id}` (D-028), an approved call keeps its original `decision` and only its `status` changes (D-029).
+- No code written yet. Plan is uncommitted until you approve it.
+- Seen on the way: `CLAUDE.md` is listed in this file but does not exist in the repo, and `future_plans.md` is still untracked (the roadmap links to it).
