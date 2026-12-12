@@ -191,6 +191,17 @@ async def test_show_says_clean_when_accept_would_pass(make: Make) -> None:
     assert shown["shadow"]["clean"] is True
 
 
+async def test_a_decided_suggestion_is_not_called_stale(make: Make) -> None:
+    rig = await make(0)
+    s = await _suggest(rig)
+    done = (await _accept(rig, s["id"])).json()
+    assert done["status"] == "accepted" and done["stale"] is False
+    shown = (await rig.api.get(f"/v1/suggestions/{s['id']}", headers=ADMIN)).json()
+    assert shown["stale"] is False  # its base is not active any more because it was accepted
+    listed = (await rig.api.get("/v1/suggestions", headers=ADMIN)).json()["suggestions"]
+    assert listed[0]["stale"] is False
+
+
 async def test_accept_twice_publishes_once(make: Make) -> None:
     rig = await make(0)
     s = await _suggest(rig)

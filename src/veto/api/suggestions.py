@@ -90,6 +90,11 @@ def expected_change(s: Suggestion) -> Callable[[CallRecord], bool]:
     return expected
 
 
+def is_stale(s: Suggestion, active: str) -> bool:
+    """A proposal whose base is no longer live. A decided one is history, not stale."""
+    return s.status == "proposed" and s.base_version != active
+
+
 def shadow_problems(rep: ShadowReport, minimum: int) -> list[str]:
     """Why a shadow run is not clean enough to accept (empty when it is)."""
     problems = []
@@ -164,7 +169,7 @@ def install_suggestion_routes(
             {
                 "active": active,
                 "suggestions": [
-                    suggestion_json(s, stale=s.base_version != active, content=False) for s in rows
+                    suggestion_json(s, stale=is_stale(s, active), content=False) for s in rows
                 ],
             }
         )
@@ -175,7 +180,7 @@ def install_suggestion_routes(
             active = await live_version()
             s = await store.get_suggestion(suggestion_id)
             rep = await store.shadow_report(s.candidate_version, 1, expected_change(s))
-        out = suggestion_json(s, stale=s.base_version != active)
+        out = suggestion_json(s, stale=is_stale(s, active))
         out["shadow"] = {
             "checks": rep.checks,
             "disagreements": rep.disagreements,
@@ -195,7 +200,7 @@ def install_suggestion_routes(
             )
             active = await live_version()
         request.state.log_fields = {"suggestion": done.id, "author": body.reviewer}
-        return JSONResponse(suggestion_json(done, stale=done.base_version != active))
+        return JSONResponse(suggestion_json(done, stale=is_stale(done, active)))
 
     async def open_suggestion(suggestion_id: str) -> Suggestion:
         """The suggestion, if it can still be acted on: proposed and built on the live rules."""
