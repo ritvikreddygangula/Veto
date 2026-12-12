@@ -38,6 +38,7 @@ from veto.api.models import (
 )
 from veto.api.notify import Notifier, safely
 from veto.api.runtime import PolicyRuntime, PublishError
+from veto.api.suggestions import install_suggestion_routes
 from veto.engine import Call, Engine, RunState
 from veto.feedback import (
     SCOPES,
@@ -322,4 +323,5 @@ def create_app(
         request.state.log_fields = {"candidate": row.version, "author": body.actor}
         return JSONResponse({"candidate": row.version})
 
+    install_suggestion_routes(app, runtime, store, admin, clock)
     return app

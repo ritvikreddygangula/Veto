@@ -7,7 +7,7 @@ import copy
 import weakref
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -30,6 +30,7 @@ from veto.state.base import (
     ShadowCandidate,
     ShadowReport,
     ShadowResult,
+    Suggestion,
     check_pending,
     check_reportable,
     run_state_from,
@@ -332,6 +333,78 @@ class PostgresStore:
             raise NotFoundError(f"policy version {version} not found")
         return _policy_version(row)
 
+    async def put_policy_version(self, pv: PolicyVersion) -> PolicyVersion:
+        async with self._pool.connection() as conn, conn.transaction():
+            await self._lock_policies(conn)
+            await conn.execute(
+                "INSERT INTO policy_versions (version, content, author, parent, created_at)"
+                " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (version) DO NOTHING",
+                (pv.version, pv.content, pv.author, pv.parent, self._clock()),
+            )
+            return await self._version(conn, pv.version)
+
+    async def add_suggestion(self, s: Suggestion) -> Suggestion:
+        sid = str(ULID())
+        now = self._clock()
+        async with self._pool.connection() as conn:
+            try:
+                await conn.execute(
+                    f"INSERT INTO suggestions ({_SUGGESTION_INSERT})"
+                    " VALUES (%s, 'proposed', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        sid, s.template, s.tool, s.rule_id, s.base_version, s.candidate_version,
+                        s.content, Jsonb(s.scope), s.reason, Jsonb(s.feedback_ids),
+                        Jsonb(s.gates), s.author, now,
+                    ),
+                )  # fmt: skip
+            except psycopg.errors.UniqueViolation:
+                raise ConflictError("this change was already suggested") from None
+        return await self.get_suggestion(sid)
+
+    async def get_suggestion(self, suggestion_id: str) -> Suggestion:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions WHERE id = %s", (suggestion_id,)
+            )
+            row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"suggestion {suggestion_id} not found")
+        return _suggestion(row)
+
+    async def list_suggestions(
+        self, status: str | None = None, limit: int = 100
+    ) -> list[Suggestion]:
+        where = "" if status is None else "WHERE status = %s"
+        params: tuple[Any, ...] = (limit,) if status is None else (status, limit)
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_SUGGESTION_COLUMNS} FROM suggestions {where}"
+                " ORDER BY created_at DESC, id DESC LIMIT %s",
+                params,
+            )
+            return [_suggestion(row) for row in await cur.fetchall()]
+
+    async def decide_suggestion(
+        self,
+        suggestion_id: str,
+        status: Literal["accepted", "rejected"],
+        reviewer: str,
+        reason: str,
+        accepted_version: str | None = None,
+    ) -> Suggestion:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE suggestions SET status = %s, decided_by = %s, decided_at = %s,"
+                " decision_reason = %s, accepted_version = %s"
+                " WHERE id = %s AND status = 'proposed' RETURNING id",
+                (status, reviewer, self._clock(), reason, accepted_version, suggestion_id),
+            )
+            won = await cur.fetchone()
+        current = await self.get_suggestion(suggestion_id)  # NotFoundError if unknown
+        if won is None:
+            raise ConflictError(f"suggestion is already {current.status}")
+        return current
+
     async def get_active_policy(self) -> PolicyVersion | None:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -494,6 +567,40 @@ def _violation_json(v: Violation) -> dict[str, Any]:
 
 _POLICY_LOCK_KEY = 0x76657430  # "vet0": one lock for every publish and activate
 _VERSION_COLUMNS = "version, content, author, parent, created_at"
+
+
+_SUGGESTION_COLUMNS = (
+    "id, status, template, tool, rule_id, base_version, candidate_version, content, scope,"
+    " reason, feedback_ids, gates, author, created_at, decided_by, decided_at, decision_reason,"
+    " accepted_version"
+)
+_SUGGESTION_INSERT = (
+    "id, status, template, tool, rule_id, base_version, candidate_version, content, scope,"
+    " reason, feedback_ids, gates, author, created_at"
+)
+
+
+def _suggestion(row: Sequence[Any]) -> Suggestion:
+    return Suggestion(
+        id=row[0],
+        status=row[1],
+        template=row[2],
+        tool=row[3],
+        rule_id=row[4],
+        base_version=row[5],
+        candidate_version=row[6],
+        content=row[7],
+        scope=row[8],
+        reason=row[9],
+        feedback_ids=row[10],
+        gates=row[11],
+        author=row[12],
+        created_at=_utc(row[13]),
+        decided_by=row[14],
+        decided_at=None if row[15] is None else _utc(row[15]),
+        decision_reason=row[16],
+        accepted_version=row[17],
+    )
 
 
 def _policy_version(row: Sequence[Any]) -> PolicyVersion:

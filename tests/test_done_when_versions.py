@@ -38,7 +38,8 @@ async def served(request: pytest.FixtureRequest) -> AsyncIterator[tuple[httpx.As
         await store.open()
         async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
             await conn.execute(
-                "TRUNCATE calls, runs, policy_activations, shadow_candidates, policy_versions"
+                "TRUNCATE calls, runs, policy_activations,"
+                " shadow_candidates, suggestions, policy_versions"
             )
     engine = Engine.from_policy_set(load_policies("policies"))
     app = create_app(engine, store, admin_token="tok", policy_poll_seconds=0)
@@ -80,7 +81,8 @@ async def test_a_second_server_on_the_same_database_follows() -> None:
     await two.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
         await conn.execute(
-            "TRUNCATE calls, runs, policy_activations, shadow_candidates, policy_versions"
+            "TRUNCATE calls, runs, policy_activations,"
+            " shadow_candidates, suggestions, policy_versions"
         )
     engine = Engine.from_policy_set(load_policies("policies"))
     try:

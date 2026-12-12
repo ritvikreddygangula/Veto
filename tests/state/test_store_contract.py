@@ -9,7 +9,16 @@ from typing import Any
 import pytest
 
 from veto.engine import Decision, RunState, Violation
-from veto.state import CheckInput, ConflictError, Decide, Decided, NotFoundError, Store, json_equal
+from veto.state import (
+    CheckInput,
+    ConflictError,
+    Decide,
+    Decided,
+    NotFoundError,
+    Store,
+    Suggestion,
+    json_equal,
+)
 
 StoreFactory = Callable[..., Awaitable[Store]]
 
@@ -1013,3 +1022,111 @@ async def test_the_report_marks_a_cut_off_scan(
     rep = await store.shadow_report(a)
     assert rep.disagreements == 2 and rep.truncated is True
     assert [s.run_id for s in rep.samples] == ["c3"]
+
+
+def _sug(name: str, **kw: Any) -> Suggestion:
+    base: dict[str, Any] = {
+        "id": "ignored",
+        "status": "proposed",
+        "template": "narrow",
+        "tool": "issue_refund",
+        "rule_id": "refund-held",
+        "base_version": "sha256:aaaaaaaaaaaa",
+        "candidate_version": f"sha256:{name:0<12}",
+        "content": f"version: 1\n# {name} é\n",
+        "scope": {
+            "tool": "issue_refund",
+            "equals": {"category": "damaged"},
+            "max": {"amount": 300},
+        },
+        "reason": "3 agreeing decisions by dana: damaged parcel",
+        "feedback_ids": ["f1", "f2", "f3"],
+        "gates": {"passed": True, "checks": [{"name": "compiles", "passed": True, "detail": "ok"}]},
+        "author": "veto-cli",
+        "created_at": datetime(2000, 1, 1, tzinfo=UTC),
+    }
+    base.update(kw)
+    return Suggestion(**base)
+
+
+async def test_a_suggestion_round_trips_every_field(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    added = await store.add_suggestion(_sug("a"))
+    assert added.id != "ignored" and added.status == "proposed"
+    assert added.created_at.year == 2026  # the store's clock, not the one on the object
+    assert await store.get_suggestion(added.id) == added
+    want = _sug("a")
+    for f in ("template", "tool", "rule_id", "base_version", "candidate_version", "content"):
+        assert getattr(added, f) == getattr(want, f)
+    assert added.scope == want.scope and added.gates == want.gates
+    assert added.feedback_ids == ["f1", "f2", "f3"] and added.decided_by is None
+
+
+async def test_suggestions_list_newest_first_and_by_status(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.add_suggestion(_sug("a"))
+    two = await store.add_suggestion(_sug("b"))
+    await store.decide_suggestion(one.id, "rejected", "dana", "too wide")
+    assert [s.id for s in await store.list_suggestions()] == [two.id, one.id]
+    assert [s.id for s in await store.list_suggestions("proposed")] == [two.id]
+    assert [s.id for s in await store.list_suggestions("rejected")] == [one.id]
+    assert len(await store.list_suggestions(limit=1)) == 1
+
+
+async def test_the_same_candidate_is_suggested_once_in_any_status(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    first = await store.add_suggestion(_sug("a"))
+    with pytest.raises(ConflictError):
+        await store.add_suggestion(_sug("a"))
+    await store.decide_suggestion(first.id, "rejected", "dana", "no")
+    with pytest.raises(ConflictError):
+        await store.add_suggestion(_sug("a"))
+
+
+async def test_a_suggestion_is_decided_once(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    s = await store.add_suggestion(_sug("a"))
+    done = await store.decide_suggestion(s.id, "accepted", "dana", "ok", "sha256:bbbbbbbbbbbb")
+    assert (done.status, done.decided_by, done.decision_reason) == ("accepted", "dana", "ok")
+    assert done.accepted_version == "sha256:bbbbbbbbbbbb" and done.decided_at is not None
+    assert await store.get_suggestion(s.id) == done
+    with pytest.raises(ConflictError):
+        await store.decide_suggestion(s.id, "rejected", "dana", "changed my mind")
+    with pytest.raises(NotFoundError):
+        await store.get_suggestion("nope")
+    with pytest.raises(NotFoundError):
+        await store.decide_suggestion("nope", "rejected", "dana", "")
+
+
+async def test_two_admins_deciding_a_suggestion_at_once_one_wins(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    s = await store.add_suggestion(_sug("a"))
+    results = await asyncio.gather(
+        store.decide_suggestion(s.id, "accepted", "a", ""),
+        store.decide_suggestion(s.id, "rejected", "b", ""),
+        return_exceptions=True,
+    )
+    assert sorted(type(r).__name__ for r in results) == ["ConflictError", "Suggestion"]
+
+
+async def test_a_stored_version_is_readable_but_not_active(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    active = _pv("a")
+    await store.publish_policy(active, None)
+    before = await store.list_activations()
+    put = await store.put_policy_version(_pv("b", author="veto-cli"))
+    assert (await store.get_policy_version(put.version)).content == put.content
+    assert (await store.get_active_policy()) is not None
+    assert (await store.get_active_policy()).version == active.version  # type: ignore[union-attr]
+    assert await store.list_activations() == before
+
+
+async def test_putting_an_existing_version_keeps_its_row(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    first = await store.put_policy_version(_pv("b", "original", author="dana"))
+    again = await store.put_policy_version(_pv("b", "other", author="eve"))
+    assert again == first and again.content == "original"

@@ -133,6 +133,28 @@ class FakeStore:
     async def list_activations(self, limit: int = 100) -> list[Any]:
         return []
 
+    async def put_policy_version(self, pv: Any) -> Any:
+        return pv
+
+    async def add_suggestion(self, s: Any) -> Any:
+        return s
+
+    async def get_suggestion(self, suggestion_id: str) -> Any:
+        raise NotFoundError(f"suggestion {suggestion_id} not found")
+
+    async def list_suggestions(self, status: str | None = None, limit: int = 100) -> list[Any]:
+        return []
+
+    async def decide_suggestion(
+        self,
+        suggestion_id: str,
+        status: str,
+        reviewer: str,
+        reason: str,
+        accepted_version: str | None = None,
+    ) -> Any:
+        raise NotFoundError(f"suggestion {suggestion_id} not found")
+
     async def set_shadow_candidate(self, version: str | None, actor: str) -> Any:
         raise NotFoundError(f"policy version {version} not found")
 
