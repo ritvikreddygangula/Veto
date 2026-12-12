@@ -26,7 +26,15 @@ from veto.engine import Engine
 from veto.learn.scope import Scope, scope_clause, scope_matches
 from veto.policy import PolicyError, PolicySet, dump_policies, parse_policies
 from veto.policy.diff import diff_policies, locked_changes
-from veto.state.base import CallRecord, ConflictError, PolicyVersion, Store, Suggestion, utc_now
+from veto.state.base import (
+    CallRecord,
+    ConflictError,
+    PolicyVersion,
+    ShadowReport,
+    Store,
+    Suggestion,
+    utc_now,
+)
 
 
 def _invalid(message: str) -> ApiError:
@@ -80,6 +88,18 @@ def expected_change(s: Suggestion) -> Callable[[CallRecord], bool]:
         )
 
     return expected
+
+
+def shadow_problems(rep: ShadowReport, minimum: int) -> list[str]:
+    """Why a shadow run is not clean enough to accept (empty when it is)."""
+    problems = []
+    if rep.checks < minimum:
+        problems.append(f"{rep.checks} checks, at least {minimum} needed")
+    if rep.unexpected:
+        problems.append(f"{rep.unexpected} unexpected disagreements")
+    if rep.truncated:
+        problems.append("too many disagreements to read them all")
+    return problems
 
 
 def install_suggestion_routes(
@@ -154,7 +174,17 @@ def install_suggestion_routes(
         with store_errors():
             active = await live_version()
             s = await store.get_suggestion(suggestion_id)
-        return JSONResponse(suggestion_json(s, stale=s.base_version != active))
+            rep = await store.shadow_report(s.candidate_version, 1, expected_change(s))
+        out = suggestion_json(s, stale=s.base_version != active)
+        out["shadow"] = {
+            "checks": rep.checks,
+            "disagreements": rep.disagreements,
+            "unexpected": rep.unexpected,
+            "truncated": rep.truncated,
+            "minimum": min_shadow,
+            "clean": not shadow_problems(rep, min_shadow),
+        }
+        return JSONResponse(out)
 
     @app.post("/v1/suggestions/{suggestion_id}/reject", dependencies=admin)
     async def reject(suggestion_id: str, request: Request) -> JSONResponse:
@@ -202,13 +232,7 @@ def install_suggestion_routes(
             with store_errors():
                 s = await open_suggestion(suggestion_id)
                 rep = await store.shadow_report(s.candidate_version, 1, expected_change(s))
-                problems = []
-                if rep.checks < min_shadow:
-                    problems.append(f"{rep.checks} checks, at least {min_shadow} needed")
-                if rep.unexpected:
-                    problems.append(f"{rep.unexpected} unexpected disagreements")
-                if rep.truncated:
-                    problems.append("too many disagreements to read them all")
+                problems = shadow_problems(rep, min_shadow)
                 if problems:
                     raise ApiError(
                         409,

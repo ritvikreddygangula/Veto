@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import uvicorn
 
-from veto import approvals_cli, feedback_cli, policies_cli, shadow_cli
+from veto import approvals_cli, feedback_cli, policies_cli, shadow_cli, suggestions_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
@@ -126,6 +126,7 @@ def _build_parser() -> argparse.ArgumentParser:
     feedback_cli.add_parser(sub)
     policies_cli.add_parser(sub)
     shadow_cli.add_parser(sub)
+    suggestions_cli.add_parser(sub)
     return parser
 
 
@@ -400,6 +401,8 @@ def main(argv: list[str] | None = None) -> int:
         return policies_cli.run_policies(args)
     if args.command == "shadow":
         return shadow_cli.run_shadow(args)
+    if args.command == "suggestions":
+        return suggestions_cli.run_suggestions(args)
     if args.command == "feedback":
         return feedback_cli.run_feedback(args)
     if args.command == "rules":

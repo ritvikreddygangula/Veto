@@ -163,6 +163,34 @@ async def test_a_disagreement_in_the_wrong_direction_blocks_accept(make: Make) -
     assert (resp.status_code, _code(resp)) == (409, "shadow_not_clean")
 
 
+async def test_show_reports_the_shadow_state_the_way_accept_judges_it(make: Make) -> None:
+    rig = await make(2)
+    s = await _suggest(rig, scope=BOUNDED)
+    await _shadow(rig, s["id"])
+    await _check(rig, "in", 200, "damaged")
+    first = (await rig.api.get(f"/v1/suggestions/{s['id']}", headers=ADMIN)).json()["shadow"]
+    assert first == {
+        "checks": 1,
+        "disagreements": 1,
+        "unexpected": 0,
+        "truncated": False,
+        "minimum": 2,
+        "clean": False,
+    }
+    await _check(rig, "out", 500, "damaged")
+    second = (await rig.api.get(f"/v1/suggestions/{s['id']}", headers=ADMIN)).json()["shadow"]
+    assert (second["checks"], second["unexpected"], second["clean"]) == (2, 1, False)
+
+
+async def test_show_says_clean_when_accept_would_pass(make: Make) -> None:
+    rig = await make(1)
+    s = await _suggest(rig)
+    await _shadow(rig, s["id"])
+    await _check(rig, "in", 200, "damaged")
+    shown = (await rig.api.get(f"/v1/suggestions/{s['id']}", headers=ADMIN)).json()
+    assert shown["shadow"]["clean"] is True
+
+
 async def test_accept_twice_publishes_once(make: Make) -> None:
     rig = await make(0)
     s = await _suggest(rig)

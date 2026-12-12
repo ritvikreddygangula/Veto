@@ -148,7 +148,16 @@ async def test_list_and_show(rig: Rig) -> None:
     listed = (await rig.api.get("/v1/suggestions", headers=ADMIN)).json()["suggestions"]
     assert [s["id"] for s in listed] == [made["id"]]
     shown = await rig.api.get(f"/v1/suggestions/{made['id']}", headers=ADMIN)
-    assert shown.json() == made
+    body = shown.json()
+    assert body.pop("shadow") == {
+        "checks": 0,
+        "disagreements": 0,
+        "unexpected": 0,
+        "truncated": False,
+        "minimum": 20,
+        "clean": False,
+    }
+    assert body == made
     none = (await rig.api.get("/v1/suggestions?status=rejected", headers=ADMIN)).json()
     assert none["suggestions"] == []
     bad = await rig.api.get("/v1/suggestions?status=weird", headers=ADMIN)
