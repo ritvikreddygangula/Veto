@@ -32,7 +32,7 @@ async def stores() -> AsyncIterator[list[PostgresStore]]:
     for s in made:
         await s.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs, feedback")
+        await conn.execute("TRUNCATE calls, runs, feedback, policy_activations, policy_versions")
     yield made
     for s in made:
         await s.close()
@@ -101,7 +101,7 @@ async def test_a_locked_run_does_not_starve_other_runs() -> None:
     store = PostgresStore(URL, max_size=3)
     await store.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as setup:
-        await setup.execute("TRUNCATE calls, runs, feedback")
+        await setup.execute("TRUNCATE calls, runs, feedback, policy_activations, policy_versions")
     await store.check(_inp("busy"), _allow)
     holder = await psycopg.AsyncConnection.connect(URL)
     try:
@@ -184,3 +184,14 @@ async def test_the_stored_row_has_the_redacted_args_and_nothing_else(
         cur = await conn.execute("SELECT row_to_json(f)::text FROM feedback f")
         (text,) = (await cur.fetchone()) or ("",)
     assert '"amount": 5' in text and "secret" not in text
+
+
+async def test_a_second_store_sees_the_first_ones_active_version(
+    stores: list[PostgresStore],
+) -> None:
+    from veto.state import PolicyVersion
+    from veto.state.base import utc_now
+
+    pv = PolicyVersion("sha256:abc", "version: 1\n", "dana", None, utc_now())
+    published = await stores[0].publish_policy(pv, None)
+    assert await stores[1].get_active_policy() == published

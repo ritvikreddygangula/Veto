@@ -175,7 +175,15 @@ async def test_get_policies_shape(client: httpx.AsyncClient, engine: Engine) -> 
     assert body["version"] == engine.policy_version
     assert len(body["policies"]) == len(engine.policies) > 0
     first, expected = body["policies"][0], engine.policies[0]
-    assert set(first) == {"id", "description", "tools", "effect", "violation", "message"}
+    assert set(first) == {
+        "id",
+        "description",
+        "tools",
+        "effect",
+        "violation",
+        "message",
+        "locked",
+    }
     assert first == {
         "id": expected.id,
         "description": expected.description,
@@ -183,6 +191,7 @@ async def test_get_policies_shape(client: httpx.AsyncClient, engine: Engine) -> 
         "effect": expected.effect,
         "violation": expected.violation,
         "message": expected.message,
+        "locked": expected.locked,
     }
 
 

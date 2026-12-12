@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from veto.engine import Violation
 from veto.feedback import FeedbackRecord
 from veto.jsonsafe import ID_PATTERN
-from veto.policy import Policy
-from veto.state.base import CallRecord, RunView
+from veto.policy import Policy, PolicyError, parse_policies
+from veto.state.base import CallRecord, PolicyVersion, RunView
 
 
 class CheckRequest(BaseModel):
@@ -42,6 +42,23 @@ class ApprovalDecisionRequest(BaseModel):
     # No default: a bare yes or no is not accepted (D-034).
     scope: Literal["this_call", "category", "suggest"]
     conditions: dict[str, Any] | None = None
+
+
+class PublishRequest(BaseModel):
+    """A new rule set as YAML text, and the version it was written against (D-039)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    policies: str = Field(max_length=1_048_576)
+    author: str = Field(min_length=1, max_length=128)
+    parent: str = Field(min_length=1, max_length=200)
+
+
+class ActivateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    actor: str = Field(min_length=1, max_length=128)
+    expected_active: str | None = Field(default=None, max_length=200)
 
 
 def rfc3339(value: datetime) -> str:
@@ -120,6 +137,24 @@ def feedback_json(row: FeedbackRecord) -> dict[str, Any]:
     }
 
 
+def version_json(pv: PolicyVersion, *, content: bool = False) -> dict[str, Any]:
+    """A stored rule-set version. Admin only."""
+    try:
+        rules: int | None = len(parse_policies(pv.content).policies)
+    except PolicyError:
+        rules = None
+    out: dict[str, Any] = {
+        "version": pv.version,
+        "parent": pv.parent,
+        "author": pv.author,
+        "created_at": rfc3339(pv.created_at),
+        "rules": rules,
+    }
+    if content:
+        out["content"] = pv.content
+    return out
+
+
 def call_status_json(rec: CallRecord) -> dict[str, Any]:
     """What an agent may learn about its own call: where it stands, and why if decided."""
     return {"call_id": rec.call_id, "status": rec.status, "reason": rec.review_reason}
@@ -145,6 +180,7 @@ def policies_json(version: str, policies: Sequence[Policy]) -> dict[str, Any]:
                 "effect": p.effect,
                 "violation": p.violation,
                 "message": p.message,
+                "locked": p.locked,
             }
             for p in policies
         ],

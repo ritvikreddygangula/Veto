@@ -69,6 +69,10 @@ class Engine:
         return cls(ps, tuple(compiled), env, slow_eval_warn_ms=slow_eval_warn_ms)
 
     @property
+    def slow_eval_warn_ms(self) -> float:
+        return self._slow_eval_warn_ms
+
+    @property
     def policy_version(self) -> str:
         return self._policy_set.version
 

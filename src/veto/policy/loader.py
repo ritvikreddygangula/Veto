@@ -9,7 +9,9 @@ from veto.policy.errors import PolicyError
 from veto.policy.models import Effect, OnError, Policy, PolicySet
 
 _ID_RE = re.compile(r"[a-z0-9_-]+")
-_KEYS = frozenset({"id", "description", "tools", "effect", "violation", "message", "on_error"})
+_KEYS = frozenset(
+    {"id", "description", "tools", "effect", "violation", "message", "on_error", "locked"}
+)
 _EFFECTS: tuple[str, ...] = get_args(Effect)
 _ON_ERRORS: tuple[str, ...] = get_args(OnError)
 
@@ -57,7 +59,7 @@ def load_policies(path: str | Path) -> PolicySet:
         name = str(f)
         raw = _read(f)
         digest.update(f.name.encode() + b"\0" + raw + b"\0")
-        for policy in _load_file(f, raw):
+        for policy in _load_file(name, raw):
             first = seen.get(policy.id)
             if first is not None:
                 raise PolicyError(
@@ -67,6 +69,28 @@ def load_policies(path: str | Path) -> PolicySet:
                 )
             seen[policy.id] = name
             policies.append(policy)
+    return PolicySet(policies=tuple(policies), version="sha256:" + digest.hexdigest()[:12])
+
+
+MAX_TEXT_BYTES = 1024 * 1024
+
+
+def parse_policies(text: str, name: str = "published") -> PolicySet:
+    """Parse rules from YAML text with the same checks as a file.
+
+    The version is computed as `load_policies` does for a file with this name and these bytes.
+    """
+    raw = text.encode("utf-8", "surrogatepass")
+    if len(raw) > MAX_TEXT_BYTES:
+        raise PolicyError(name, None, f"too large (over {MAX_TEXT_BYTES} bytes)")
+    digest = hashlib.sha256(name.encode() + b"\0" + raw + b"\0")
+    policies: list[Policy] = []
+    seen: set[str] = set()
+    for policy in _load_file(name, raw):
+        if policy.id in seen:
+            raise PolicyError(name, policy.id, "duplicate id")
+        seen.add(policy.id)
+        policies.append(policy)
     return PolicySet(policies=tuple(policies), version="sha256:" + digest.hexdigest()[:12])
 
 
@@ -91,8 +115,7 @@ def _read(f: Path) -> bytes:
         raise PolicyError(str(f), None, f"cannot read file: {e.strerror or e}") from e
 
 
-def _load_file(f: Path, raw: bytes) -> list[Policy]:
-    name = str(f)
+def _load_file(name: str, raw: bytes) -> list[Policy]:
     try:
         doc: Any = yaml.load(raw, Loader=_UniqueKeyLoader)  # a SafeLoader subclass
     except _DuplicateKeyError as e:
@@ -155,6 +178,10 @@ def _parse_policy(name: str, index: int, entry: Any) -> Policy:
     if on_error not in _ON_ERRORS:
         raise PolicyError(name, pid, f"'on_error' must be one of {', '.join(_ON_ERRORS)}")
 
+    locked = entry.get("locked", False)
+    if type(locked) is not bool:
+        raise PolicyError(name, pid, "'locked' must be true or false")
+
     return Policy(
         id=pid,
         description=description,
@@ -164,4 +191,5 @@ def _parse_policy(name: str, index: int, entry: Any) -> Policy:
         message=entry["message"],
         on_error=cast(OnError, on_error),
         source=name,
+        locked=locked,
     )

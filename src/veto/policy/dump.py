@@ -35,6 +35,8 @@ def _entry(p: Policy) -> dict[str, Any]:
     }
     if p.on_error != "violate":
         entry["on_error"] = p.on_error
+    if p.locked:
+        entry["locked"] = True
     return entry
 
 

@@ -79,7 +79,7 @@ def _list(args: argparse.Namespace) -> int:
             timeout=10.0,
             transport=approvals_cli._transport,
         ) as c:
-            data = approvals_cli._json(c.get("/v1/feedback", params=params))
+            data = approvals_cli._json(c.get("/v1/feedback", params=params), "veto feedback")
     except httpx.TransportError as exc:
         return _fail(f"cannot reach {args.url} ({type(exc).__name__})", 1)
     if data is None:
