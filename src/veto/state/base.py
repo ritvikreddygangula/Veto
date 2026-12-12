@@ -9,7 +9,8 @@ from typing import Any, Protocol
 
 from veto.engine import Attempt, Decision, HistoryEntry, RunState, Violation
 
-HISTORY_STATUSES = frozenset({"allowed", "succeeded", "failed"})
+# Statuses of calls that may have run. A denied or still-pending call never did.
+HISTORY_STATUSES = frozenset({"allowed", "approved", "succeeded", "failed"})
 _STATUS_FOR = {"block": "blocked", "require_approval": "pending_approval", "allow": "allowed"}
 
 
@@ -58,6 +59,9 @@ class CallRecord:
     latency_us: int
     created_at: datetime
     reported_at: datetime | None
+    reviewer: str | None = None
+    review_reason: str | None = None
+    reviewed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

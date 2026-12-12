@@ -15,6 +15,7 @@ needs_db = pytest.mark.skipif(not URL, reason="VETO_TEST_DATABASE_URL not set")
 def test_migrations_ship_in_package() -> None:
     names = [p.name for p in resources.files(MIGRATIONS_PACKAGE).iterdir()]
     assert "001_init.sql" in names
+    assert "002_approvals.sql" in names
 
 
 async def _connect() -> psycopg.AsyncConnection:
@@ -32,10 +33,10 @@ async def empty_db() -> AsyncIterator[None]:
 @needs_db
 async def test_migrate_applies_once_and_records(empty_db: None) -> None:
     async with await _connect() as conn:
-        assert await migrate(conn) == ["001_init.sql"]
+        assert await migrate(conn) == ["001_init.sql", "002_approvals.sql"]
         assert await migrate(conn) == []
         rows = await (await conn.execute("SELECT filename FROM schema_migrations")).fetchall()
-    assert rows == [("001_init.sql",)]
+    assert rows == [("001_init.sql",), ("002_approvals.sql",)]
 
 
 @needs_db
@@ -77,4 +78,33 @@ async def test_schema_matches_spec(empty_db: None) -> None:
 async def test_concurrent_migrate_is_safe(empty_db: None) -> None:
     async with await _connect() as a, await _connect() as b:
         applied = await asyncio.gather(migrate(a), migrate(b))
-    assert sorted(applied, key=len) == [[], ["001_init.sql"]]
+    assert sorted(applied, key=len) == [[], ["001_init.sql", "002_approvals.sql"]]
+
+
+_INSERT = (
+    "INSERT INTO calls (call_id, run_id, seq, tool, args, decision, policy_version, status,"
+    " latency_us) VALUES (%s, 'r', %s, 't', '{}', 'require_approval', 'v', %s, 1)"
+)
+
+
+@needs_db
+async def test_calls_accept_approved_and_denied_but_not_other_statuses(empty_db: None) -> None:
+    async with await _connect() as conn:
+        await migrate(conn)
+        await conn.execute("INSERT INTO runs (run_id) VALUES ('r')")
+        await conn.execute(_INSERT, ("c1", 1, "approved"))
+        await conn.execute(_INSERT, ("c2", 2, "denied"))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            await conn.execute(_INSERT, ("c3", 3, "bogus"))
+        cols = await (
+            await conn.execute(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns"
+                " WHERE table_name = 'calls' AND column_name IN"
+                " ('reviewer', 'review_reason', 'reviewed_at')"
+            )
+        ).fetchall()
+    assert sorted(cols) == [
+        ("review_reason", "text", "YES"),
+        ("reviewed_at", "timestamp with time zone", "YES"),
+        ("reviewer", "text", "YES"),
+    ]

@@ -57,3 +57,24 @@ def test_run_state_from_splits_history_and_attempts() -> None:
         "require_approval",
         "allow",
     ]
+
+
+def test_approved_call_joins_history_and_denied_does_not() -> None:
+    view = RunView(
+        run_id="r",
+        agent_id="a",
+        started_at=T0,
+        calls=[
+            _record(1, "issue_refund", "require_approval", "approved"),
+            _record(2, "issue_refund", "require_approval", "denied"),
+            _record(3, "issue_refund", "require_approval", "pending_approval"),
+        ],
+    )
+    state = run_state_from(view)
+    assert [(h.call_id, h.status) for h in state.history] == [("call_1", "approved")]
+    assert [a.decision for a in state.attempts] == ["require_approval"] * 3
+
+
+def test_a_new_record_has_no_review_yet() -> None:
+    rec = _record(1, "t", "require_approval", "pending_approval")
+    assert (rec.reviewer, rec.review_reason, rec.reviewed_at) == (None, None, None)
