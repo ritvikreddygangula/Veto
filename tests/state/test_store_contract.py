@@ -706,3 +706,129 @@ async def test_purge_deletes_only_older_feedback_and_touches_no_call(
     assert [r.entry.call_id for r in await store.list_feedback()] == [new]
     assert await store.list_calls() == calls_before
     assert await store.purge_feedback(cutoff) == 0
+
+
+# --- policy versions: immutable rule sets, and which one is active ---
+
+from veto.state import PolicyVersion  # noqa: E402
+
+
+def _pv(name: str, content: str | None = None, author: str = "dana") -> PolicyVersion:
+    return PolicyVersion(
+        version=f"sha256:{name:0<12}",
+        content=content if content is not None else f"version: 1\n# {name} é\n",
+        author=author,
+        parent="ignored",
+        created_at=T0,
+    )
+
+
+async def test_the_first_publish_needs_nothing_active_and_becomes_active(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    assert await store.get_active_policy() is None
+    first = await store.publish_policy(_pv("a"), None)
+    assert (first.parent, first.author) == (None, "dana")
+    assert await store.get_active_policy() == first
+    with pytest.raises(ConflictError):
+        await store.publish_policy(_pv("b"), None)
+    assert await store.get_active_policy() == first
+
+
+async def test_publishing_over_the_active_parent_switches_and_records_who_and_when(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b", author="eli"), one.version)
+    assert (two.parent, two.author) == (one.version, "eli")
+    assert two.created_at > one.created_at
+    assert await store.get_active_policy() == two
+    assert await store.get_policy_version(one.version) == one  # nothing edited in place
+    assert [v.version for v in await store.list_policy_versions()] == [two.version, one.version]
+    acts = await store.list_activations()
+    assert [(a.version, a.previous, a.actor) for a in acts] == [
+        (two.version, one.version, "eli"),
+        (one.version, None, "dana"),
+    ]
+
+
+async def test_a_stale_parent_changes_nothing(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b"), one.version)
+    with pytest.raises(ConflictError, match="active"):
+        await store.publish_policy(_pv("c"), one.version)
+    assert await store.get_active_policy() == two
+    assert len(await store.list_policy_versions()) == 2
+    assert len(await store.list_activations()) == 2
+    with pytest.raises(NotFoundError):
+        await store.get_policy_version(_pv("c").version)
+
+
+async def test_republishing_the_active_version_writes_nothing(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    again = await store.publish_policy(_pv("a", author="other"), "stale-or-not")
+    assert again == one
+    assert len(await store.list_activations()) == 1
+
+
+async def test_publishing_an_older_id_again_reactivates_it_without_changing_it(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b"), one.version)
+    back = await store.publish_policy(_pv("a", content="different", author="eve"), two.version)
+    assert back == one  # same stored row: content, author, time
+    assert await store.get_active_policy() == one
+    assert len(await store.list_policy_versions()) == 2
+    assert len(await store.list_activations()) == 3
+
+
+async def test_activate_rolls_back_and_checks_what_it_is_told(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b"), one.version)
+    with pytest.raises(NotFoundError):
+        await store.activate_policy("sha256:nope", None, "dana")
+    with pytest.raises(ConflictError):
+        await store.activate_policy(one.version, one.version, "dana")  # active is two
+    assert await store.get_active_policy() == two
+    back = await store.activate_policy(one.version, two.version, "eli")
+    assert back == one and await store.get_active_policy() == one
+    assert (await store.list_activations())[0].actor == "eli"
+    count = len(await store.list_activations())
+    assert await store.activate_policy(one.version, None, "eli") == one  # already active
+    assert len(await store.list_activations()) == count
+    assert await store.activate_policy(two.version, None, "eli") == two  # None: not checked
+
+
+async def test_stored_content_is_kept_byte_for_byte(make_store: StoreFactory) -> None:
+    store = await make_store()
+    text = "version: 1\npolicies:\n  - id: x # café ✓\n\n"
+    pv = await store.publish_policy(_pv("a", content=text), None)
+    assert (await store.get_policy_version(pv.version)).content == text
+
+
+async def test_two_publishes_on_one_parent_leave_one_winner(make_store: StoreFactory) -> None:
+    store = await make_store()
+    base = await store.publish_policy(_pv("a"), None)
+    results = await asyncio.gather(
+        store.publish_policy(_pv("b"), base.version),
+        store.publish_policy(_pv("c"), base.version),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, ConflictError) for r in results) == 1
+    assert len(await store.list_policy_versions()) == 2
+    assert len(await store.list_activations()) == 2
+
+
+async def test_versions_touch_no_calls_or_feedback(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.check(_inp(), _allow)
+    calls = await store.list_calls()
+    await store.publish_policy(_pv("a"), None)
+    assert await store.list_calls() == calls and await store.list_feedback() == []

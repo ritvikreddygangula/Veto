@@ -66,6 +66,25 @@ class CallRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class PolicyVersion:
+    """One published rule set. Never edited: `content` is the canonical YAML (D-037)."""
+
+    version: str
+    content: str
+    author: str
+    parent: str | None  # the version that was active when this one was first published
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Activation:
+    version: str
+    previous: str | None
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class RunView:
     run_id: str
     agent_id: str
@@ -127,6 +146,35 @@ class Store(Protocol):
 
     async def list_calls(self, limit: int = 100_000) -> list[CallRecord]:
         """Every stored call in every run, oldest first (ties by call id), at most `limit`."""
+        ...
+
+    async def publish_policy(self, pv: PolicyVersion, expected_active: str | None) -> PolicyVersion:
+        """Store `pv` if its id is new and make it the active version, in one step.
+
+        Only if the active version is `expected_active` (None: nothing active yet), else
+        ConflictError. If `pv` is already the active version nothing is written. An id that
+        already exists keeps its original row. The store sets `parent` and `created_at`
+        itself; whatever `pv` carries there is ignored. Returns the stored row.
+        """
+        ...
+
+    async def activate_policy(
+        self, version: str, expected_active: str | None, actor: str
+    ) -> PolicyVersion:
+        """Make a stored version active. NotFoundError if unknown; ConflictError if
+        `expected_active` is given and is not the active version; a no-op if it is active."""
+        ...
+
+    async def get_active_policy(self) -> PolicyVersion | None: ...
+
+    async def get_policy_version(self, version: str) -> PolicyVersion: ...
+
+    async def list_policy_versions(self, limit: int = 100) -> list[PolicyVersion]:
+        """Newest first, ties by version id."""
+        ...
+
+    async def list_activations(self, limit: int = 100) -> list[Activation]:
+        """Newest first."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...

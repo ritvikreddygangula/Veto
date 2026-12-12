@@ -17,12 +17,14 @@ from ulid import ULID
 from veto.engine import Violation
 from veto.feedback import Conditions, FeedbackEntry, FeedbackRecord
 from veto.state.base import (
+    Activation,
     CallRecord,
     CheckInput,
     ConflictError,
     Decide,
     NotFoundError,
     Outcome,
+    PolicyVersion,
     RunView,
     check_pending,
     check_reportable,
@@ -266,6 +268,93 @@ class PostgresStore:
             cur = await conn.execute("DELETE FROM feedback WHERE created_at < %s", (before,))
             return cur.rowcount
 
+    async def _lock_policies(self, conn: psycopg.AsyncConnection[Any]) -> str | None:
+        """Take the one lock every publish and activate shares; return the active version."""
+        await conn.execute("SELECT pg_advisory_xact_lock(%s)", (_POLICY_LOCK_KEY,))
+        cur = await conn.execute(
+            "SELECT version FROM policy_activations ORDER BY activation_id DESC LIMIT 1"
+        )
+        row = await cur.fetchone()
+        return None if row is None else str(row[0])
+
+    async def publish_policy(self, pv: PolicyVersion, expected_active: str | None) -> PolicyVersion:
+        async with self._pool.connection() as conn, conn.transaction():
+            active = await self._lock_policies(conn)
+            if active == pv.version:
+                return await self._version(conn, active)
+            if active != expected_active:
+                raise ConflictError(f"the active version is {active}, not {expected_active}")
+            now = self._clock()
+            await conn.execute(
+                "INSERT INTO policy_versions (version, content, author, parent, created_at)"
+                " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (version) DO NOTHING",
+                (pv.version, pv.content, pv.author, active, now),
+            )
+            await conn.execute(
+                "INSERT INTO policy_activations (version, previous, actor, at)"
+                " VALUES (%s, %s, %s, %s)",
+                (pv.version, active, pv.author, now),
+            )
+            return await self._version(conn, pv.version)
+
+    async def activate_policy(
+        self, version: str, expected_active: str | None, actor: str
+    ) -> PolicyVersion:
+        async with self._pool.connection() as conn, conn.transaction():
+            active = await self._lock_policies(conn)
+            stored = await self._version(conn, version)  # NotFoundError if unknown
+            if active == version:
+                return stored
+            if expected_active is not None and active != expected_active:
+                raise ConflictError(f"the active version is {active}, not {expected_active}")
+            await conn.execute(
+                "INSERT INTO policy_activations (version, previous, actor, at)"
+                " VALUES (%s, %s, %s, %s)",
+                (version, active, actor, self._clock()),
+            )
+            return stored
+
+    async def _version(self, conn: psycopg.AsyncConnection[Any], version: str) -> PolicyVersion:
+        cur = await conn.execute(
+            f"SELECT {_VERSION_COLUMNS} FROM policy_versions WHERE version = %s", (version,)
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"policy version {version} not found")
+        return _policy_version(row)
+
+    async def get_active_policy(self) -> PolicyVersion | None:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT v.version, v.content, v.author, v.parent, v.created_at"
+                " FROM policy_activations a JOIN policy_versions v ON v.version = a.version"
+                " ORDER BY a.activation_id DESC LIMIT 1"
+            )
+            row = await cur.fetchone()
+        return None if row is None else _policy_version(row)
+
+    async def get_policy_version(self, version: str) -> PolicyVersion:
+        async with self._pool.connection() as conn:
+            return await self._version(conn, version)
+
+    async def list_policy_versions(self, limit: int = 100) -> list[PolicyVersion]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_VERSION_COLUMNS} FROM policy_versions"
+                " ORDER BY created_at DESC, version DESC LIMIT %s",
+                (limit,),
+            )
+            return [_policy_version(row) for row in await cur.fetchall()]
+
+    async def list_activations(self, limit: int = 100) -> list[Activation]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT version, previous, actor, at FROM policy_activations"
+                " ORDER BY activation_id DESC LIMIT %s",
+                (limit,),
+            )
+            return [Activation(r[0], r[1], r[2], _utc(r[3])) for r in await cur.fetchall()]
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -330,6 +419,14 @@ def _utc(value: datetime) -> datetime:
 
 def _violation_json(v: Violation) -> dict[str, Any]:
     return {"policy_id": v.policy_id, "effect": v.effect, "message": v.message, "error": v.error}
+
+
+_POLICY_LOCK_KEY = 0x76657430  # "vet0": one lock for every publish and activate
+_VERSION_COLUMNS = "version, content, author, parent, created_at"
+
+
+def _policy_version(row: Sequence[Any]) -> PolicyVersion:
+    return PolicyVersion(row[0], row[1], row[2], row[3], _utc(row[4]))
 
 
 _FEEDBACK_COLUMNS = (

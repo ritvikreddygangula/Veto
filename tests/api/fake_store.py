@@ -114,6 +114,24 @@ class FakeStore:
     async def purge_feedback(self, before: datetime) -> int:
         return 0
 
+    async def publish_policy(self, pv: Any, expected_active: str | None) -> Any:
+        return pv
+
+    async def activate_policy(self, version: str, expected_active: str | None, actor: str) -> Any:
+        raise NotFoundError(f"policy version {version} not found")
+
+    async def get_active_policy(self) -> Any:
+        return None
+
+    async def get_policy_version(self, version: str) -> Any:
+        raise NotFoundError(f"policy version {version} not found")
+
+    async def list_policy_versions(self, limit: int = 100) -> list[Any]:
+        return []
+
+    async def list_activations(self, limit: int = 100) -> list[Any]:
+        return []
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [r for r in self._calls.values() if r.status == "pending_approval"]
         pending.sort(key=lambda r: (r.created_at, r.call_id))

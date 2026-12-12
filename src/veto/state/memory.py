@@ -13,12 +13,14 @@ from ulid import ULID
 
 from veto.feedback import FeedbackEntry, FeedbackRecord
 from veto.state.base import (
+    Activation,
     CallRecord,
     CheckInput,
     ConflictError,
     Decide,
     NotFoundError,
     Outcome,
+    PolicyVersion,
     RunView,
     check_pending,
     check_reportable,
@@ -54,6 +56,9 @@ class MemoryStore:
         self._locks: dict[str, asyncio.Lock] = {}
         self._call_run: dict[str, str] = {}
         self._feedback: list[FeedbackRecord] = []
+        self._versions: dict[str, PolicyVersion] = {}
+        self._activations: list[Activation] = []
+        self._policy_lock = asyncio.Lock()
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -167,6 +172,58 @@ class MemoryStore:
         removed = len(self._feedback) - len(kept)
         self._feedback = kept
         return removed
+
+    def _active_id(self) -> str | None:
+        return self._activations[-1].version if self._activations else None
+
+    async def publish_policy(self, pv: PolicyVersion, expected_active: str | None) -> PolicyVersion:
+        async with self._policy_lock:
+            active = self._active_id()
+            if active == pv.version:
+                return self._versions[active]
+            if active != expected_active:
+                raise ConflictError(f"the active version is {active}, not {expected_active}")
+            now = self._clock()
+            stored = self._versions.get(pv.version)
+            if stored is None:
+                stored = replace(pv, parent=active, created_at=now)
+                self._versions[pv.version] = stored
+            self._activations.append(Activation(pv.version, active, pv.author, now))
+            return stored
+
+    async def activate_policy(
+        self, version: str, expected_active: str | None, actor: str
+    ) -> PolicyVersion:
+        async with self._policy_lock:
+            stored = self._versions.get(version)
+            if stored is None:
+                raise NotFoundError(f"policy version {version} not found")
+            active = self._active_id()
+            if active == version:
+                return stored
+            if expected_active is not None and active != expected_active:
+                raise ConflictError(f"the active version is {active}, not {expected_active}")
+            self._activations.append(Activation(version, active, actor, self._clock()))
+            return stored
+
+    async def get_active_policy(self) -> PolicyVersion | None:
+        active = self._active_id()
+        return None if active is None else self._versions[active]
+
+    async def get_policy_version(self, version: str) -> PolicyVersion:
+        stored = self._versions.get(version)
+        if stored is None:
+            raise NotFoundError(f"policy version {version} not found")
+        return stored
+
+    async def list_policy_versions(self, limit: int = 100) -> list[PolicyVersion]:
+        rows = sorted(
+            self._versions.values(), key=lambda v: (v.created_at, v.version), reverse=True
+        )
+        return rows[:limit]
+
+    async def list_activations(self, limit: int = 100) -> list[Activation]:
+        return list(reversed(self._activations))[:limit]
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [

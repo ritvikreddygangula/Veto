@@ -1,6 +1,7 @@
 """Run and call storage behind one contract."""
 
 from veto.state.base import (
+    Activation,
     CallRecord,
     CheckInput,
     ConflictError,
@@ -8,6 +9,7 @@ from veto.state.base import (
     Decided,
     NotFoundError,
     Outcome,
+    PolicyVersion,
     RunView,
     Store,
     StoreError,
@@ -19,6 +21,7 @@ from veto.state.base import (
 from veto.state.memory import MemoryStore
 
 __all__ = [
+    "Activation",
     "CallRecord",
     "CheckInput",
     "ConflictError",
@@ -27,6 +30,7 @@ __all__ = [
     "MemoryStore",
     "NotFoundError",
     "Outcome",
+    "PolicyVersion",
     "RunView",
     "Store",
     "StoreError",
