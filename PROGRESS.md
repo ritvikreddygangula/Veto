@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 2 of 8, `feat/rule-assistant`, built and checked, waiting for you to push and merge. Feature 1 (`feat/approvals`) is merged (PR #14). The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
-- **Current branch:** `feat/rule-assistant` (not pushed).
-- **Next step:** after you merge, feature 3, `feat/feedback-scope`: write its plan with superpowers:writing-plans and wait for your OK. No SDK change in this feature, so nothing to publish.
-- **Blocked on:** nothing for the rule assistant. The Cloudflare secrets (item 6) for the product page.
+- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 3 of 8, `feat/approval-feedback`, built and checked, waiting for you to push and merge. Features 1 and 2 are merged (PR #14, #15). The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
+- **Current branch:** `feat/approval-feedback` (not pushed).
+- **Next step:** after you merge, feature 4, `feat/policy-versions`: write its plan with superpowers:writing-plans and wait for your OK. No SDK change in this feature, so nothing to publish.
+- **Blocked on:** nothing for approval feedback. The Cloudflare secrets (item 6) for the product page.
 
 ## Release checklist (yours)
 
@@ -563,4 +563,26 @@ Only real measurements, with the command, date and hardware.
 - Decisions proposed, waiting for your OK (D-034 to D-036 in the plan): `scope` is mandatory and `category` needs conditions the call itself meets; feedback is its own table written in the same transaction as the decision, with redacted args; redaction by dotted paths in `VETO_FEEDBACK_REDACT`, retention by a `veto feedback purge` command you run from cron.
 - Breaking on purpose: approve and deny need `scope` (and `--scope` on the CLI). The SDK does not call them, so nothing to publish.
 - No code written yet. The plan and this entry are uncommitted until you approve.
+
+### 2026-12-12: Admin intent and feedback (`feat/approval-feedback`)
+
+- Built, in plan order (`docs/superpowers/plans/2026-12-12-approval-feedback.md`):
+  - `veto.feedback`: `Scope`, `Conditions` (`arg_max`, `arg_equals`, `agent_id`), `parse_conditions`, `conditions_hold`, `redact_args`, `parse_redact_paths`, `FeedbackEntry`, `FeedbackRecord`
+  - migration 003 (`feedback` table, no foreign key to `calls`); `Store.decide_approval(..., feedback)`, `list_feedback`, `purge_feedback` in both stores, one contract suite on both, and the status change and the row written together
+  - approve and deny need `scope`; `category` must carry conditions the call itself meets; `GET /v1/feedback`; `VETO_FEEDBACK_REDACT` wired into `veto serve`
+  - `veto approvals approve|deny --scope [--max --equals --agent]`, `veto feedback list|purge`
+  - decisions D-034 (intent is mandatory), D-035 (own table, written with the decision), D-036 (redaction by path, retention by a command)
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 1110 passed and 14 skipped, 135 SDK tests passed, with a throwaway Postgres 18 on port 54329. `make validate replay`: 488 steps, 0 mismatches.
+  - A real run, `veto serve --store postgres` with `VETO_FEEDBACK_REDACT=card.number`, driven by curl and the CLI:
+    - approve without `scope`: `400 invalid_request: scope: Field required`
+    - `--scope category --max amount=100` on a 250 refund: `400 invalid_intent: ... the call's amount (250) is above the ceiling 100`, call still held
+    - `--scope category --max amount=500 --agent support-bot`: approved, and `veto feedback list` showed the row
+    - the raw row from `row_to_json` held `{"card": {"last4": "1111"}, ...}`; a search of the table for the card number found 0 rows
+    - `veto feedback purge --older-than-days 30` purged 0, then 1 after the row was aged 40 days, and both calls were still there
+- Differences from the plan: `FeedbackRecord` holds `(feedback_id, created_at, entry)` rather than repeating the entry's fields. This API never answers 422, so intent problems are `400 invalid_intent` (a missing or unknown scope is `400 invalid_request`).
+- Limits you should know: the approve response and the `calls` table still hold the call's real arguments (the engine needs them); only the feedback copy is redacted. The `reason` text is not scanned. Redaction matches keys exactly (case-sensitive). The reviewer name is still as typed (D-027).
+- Breaking on purpose: approving or denying without `--scope` is refused. The SDK does not call those endpoints, so veto-guard is unchanged and there is nothing to publish.
+- Not done, by design: turning feedback into rule suggestions (feature 7); per-admin identity.
+- Your steps: push `feat/approval-feedback`, open the PR and merge it. Set `VETO_FEEDBACK_REDACT` to the argument paths that are sensitive in your tools, and run `veto feedback purge --older-than-days N` from cron if you want retention.
 
