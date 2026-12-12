@@ -108,3 +108,14 @@ async def test_calls_accept_approved_and_denied_but_not_other_statuses(empty_db:
         ("reviewed_at", "timestamp with time zone", "YES"),
         ("reviewer", "text", "YES"),
     ]
+
+
+@needs_db
+async def test_pending_calls_have_a_partial_index(empty_db: None) -> None:
+    async with await _connect() as conn:
+        await migrate(conn)
+        row = await (
+            await conn.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'calls_pending'")
+        ).fetchone()
+    assert row is not None
+    assert "(created_at, call_id)" in row[0] and "pending_approval" in row[0]

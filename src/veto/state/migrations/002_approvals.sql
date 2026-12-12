@@ -6,3 +6,6 @@ ALTER TABLE calls
   ADD COLUMN reviewer text,
   ADD COLUMN review_reason text,
   ADD COLUMN reviewed_at timestamptz;
+
+-- Listing held calls scans only the held ones, however large the calls table gets.
+CREATE INDEX calls_pending ON calls (created_at, call_id) WHERE status = 'pending_approval';
