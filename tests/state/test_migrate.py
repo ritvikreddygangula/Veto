@@ -16,6 +16,7 @@ def test_migrations_ship_in_package() -> None:
     names = [p.name for p in resources.files(MIGRATIONS_PACKAGE).iterdir()]
     assert "001_init.sql" in names
     assert "002_approvals.sql" in names
+    assert "003_feedback.sql" in names
 
 
 async def _connect() -> psycopg.AsyncConnection:
@@ -26,17 +27,17 @@ async def _connect() -> psycopg.AsyncConnection:
 @pytest.fixture
 async def empty_db() -> AsyncIterator[None]:
     async with await _connect() as conn:
-        await conn.execute("DROP TABLE IF EXISTS calls, runs, schema_migrations")
+        await conn.execute("DROP TABLE IF EXISTS calls, runs, feedback, schema_migrations")
     yield
 
 
 @needs_db
 async def test_migrate_applies_once_and_records(empty_db: None) -> None:
     async with await _connect() as conn:
-        assert await migrate(conn) == ["001_init.sql", "002_approvals.sql"]
+        assert await migrate(conn) == ["001_init.sql", "002_approvals.sql", "003_feedback.sql"]
         assert await migrate(conn) == []
         rows = await (await conn.execute("SELECT filename FROM schema_migrations")).fetchall()
-    assert rows == [("001_init.sql",), ("002_approvals.sql",)]
+    assert rows == [("001_init.sql",), ("002_approvals.sql",), ("003_feedback.sql",)]
 
 
 @needs_db
@@ -78,7 +79,10 @@ async def test_schema_matches_spec(empty_db: None) -> None:
 async def test_concurrent_migrate_is_safe(empty_db: None) -> None:
     async with await _connect() as a, await _connect() as b:
         applied = await asyncio.gather(migrate(a), migrate(b))
-    assert sorted(applied, key=len) == [[], ["001_init.sql", "002_approvals.sql"]]
+    assert sorted(applied, key=len) == [
+        [],
+        ["001_init.sql", "002_approvals.sql", "003_feedback.sql"],
+    ]
 
 
 _INSERT = (

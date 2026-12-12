@@ -15,6 +15,7 @@ from psycopg_pool import AsyncConnectionPool
 from ulid import ULID
 
 from veto.engine import Violation
+from veto.feedback import Conditions, FeedbackEntry, FeedbackRecord
 from veto.state.base import (
     CallRecord,
     CheckInput,
@@ -195,7 +196,12 @@ class PostgresStore:
             )
 
     async def decide_approval(
-        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+        self,
+        call_id: str,
+        outcome: Outcome,
+        reviewer: str,
+        reason: str,
+        feedback: FeedbackEntry | None = None,
     ) -> CallRecord:
         async with self._pool.connection() as conn, conn.transaction():
             cur = await conn.execute("SELECT run_id FROM calls WHERE call_id = %s", (call_id,))
@@ -211,12 +217,54 @@ class PostgresStore:
             row = await cur.fetchone()
             assert row is not None
             check_pending(row[0])
+            now = self._clock()
             cur = await conn.execute(
                 "UPDATE calls SET status = %s, reviewer = %s, review_reason = %s,"
                 f" reviewed_at = %s WHERE call_id = %s RETURNING {_CALL_COLUMNS}",
-                (outcome, reviewer, reason, self._clock(), call_id),
+                (outcome, reviewer, reason, now, call_id),
             )
-            return _record(await _one(cur))
+            record = _record(await _one(cur))
+            if feedback is not None:
+                # Same transaction: if this insert fails, the status change rolls back too.
+                await conn.execute(
+                    f"INSERT INTO feedback ({_FEEDBACK_COLUMNS}) VALUES (%s, %s, %s, %s, %s,"
+                    " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        str(ULID()),
+                        feedback.call_id,
+                        feedback.run_id,
+                        feedback.agent_id,
+                        feedback.tool,
+                        Jsonb(feedback.args),
+                        feedback.policy_version,
+                        Jsonb(feedback.violations),
+                        feedback.outcome,
+                        feedback.reviewer,
+                        feedback.reason,
+                        feedback.scope,
+                        Jsonb(feedback.conditions.to_json()),
+                        feedback.learnable,
+                        now,
+                    ),
+                )
+            return record
+
+    async def list_feedback(
+        self, *, tool: str | None = None, scope: str | None = None, limit: int = 100
+    ) -> list[FeedbackRecord]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_FEEDBACK_COLUMNS} FROM feedback"
+                " WHERE (%s::text IS NULL OR tool = %s) AND (%s::text IS NULL OR scope = %s)"
+                " ORDER BY created_at DESC, feedback_id DESC LIMIT %s",
+                (tool, tool, scope, scope, limit),
+            )
+            return [_feedback(row) for row in await cur.fetchall()]
+
+    async def purge_feedback(self, before: datetime) -> int:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute("DELETE FROM feedback WHERE created_at < %s", (before,))
+            return cur.rowcount
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         async with self._pool.connection() as conn:
@@ -282,6 +330,36 @@ def _utc(value: datetime) -> datetime:
 
 def _violation_json(v: Violation) -> dict[str, Any]:
     return {"policy_id": v.policy_id, "effect": v.effect, "message": v.message, "error": v.error}
+
+
+_FEEDBACK_COLUMNS = (
+    "feedback_id, call_id, run_id, agent_id, tool, args, policy_version, violations, outcome,"
+    " reviewer, reason, scope, conditions, learnable, created_at"
+)
+
+
+def _feedback(row: Sequence[Any]) -> FeedbackRecord:
+    (fid, call_id, run_id, agent_id, tool, args, version, violations, outcome) = row[:9]
+    reviewer, reason, scope, conditions, _learnable, created_at = row[9:]
+    entry = FeedbackEntry(
+        call_id=call_id,
+        run_id=run_id,
+        agent_id=agent_id,
+        tool=tool,
+        args=args,
+        policy_version=version,
+        violations=violations,
+        outcome=outcome,
+        reviewer=reviewer,
+        reason=reason,
+        scope=scope,
+        conditions=Conditions(
+            {k: float(v) for k, v in conditions.get("arg_max", {}).items()},
+            conditions.get("arg_equals", {}),
+            conditions.get("agent_id"),
+        ),
+    )
+    return FeedbackRecord(fid, _utc(created_at), entry)
 
 
 def _record(row: Sequence[Any]) -> CallRecord:

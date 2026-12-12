@@ -32,7 +32,7 @@ async def stores() -> AsyncIterator[list[PostgresStore]]:
     for s in made:
         await s.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs")
+        await conn.execute("TRUNCATE calls, runs, feedback")
     yield made
     for s in made:
         await s.close()
@@ -101,7 +101,7 @@ async def test_a_locked_run_does_not_starve_other_runs() -> None:
     store = PostgresStore(URL, max_size=3)
     await store.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as setup:
-        await setup.execute("TRUNCATE calls, runs")
+        await setup.execute("TRUNCATE calls, runs, feedback")
     await store.check(_inp("busy"), _allow)
     holder = await psycopg.AsyncConnection.connect(URL)
     try:
@@ -117,3 +117,70 @@ async def test_a_locked_run_does_not_starve_other_runs() -> None:
     results = await asyncio.gather(*queued)
     assert sorted(r.seq for r, _ in results) == list(range(2, 8))
     await store.close()
+
+
+async def test_the_decision_and_its_feedback_happen_together(stores: list[PostgresStore]) -> None:
+    from veto.feedback import Conditions, FeedbackEntry
+
+    store = stores[0]
+    held, _ = await store.check(
+        _inp("r1"), lambda _s: Decided(Decision("require_approval", [], "v"), 1)
+    )
+    entry = FeedbackEntry(
+        held.call_id,
+        "r1",
+        "agent",
+        "t",
+        {"x": 1},
+        "v",
+        [],
+        "approved",
+        "dana",
+        "",
+        "suggest",
+        Conditions({}, {}, None),
+    )
+    assert URL
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
+        # a row already holds this call id, so the feedback insert must fail
+        await conn.execute(
+            "INSERT INTO feedback (feedback_id, call_id, run_id, agent_id, tool, args,"
+            " policy_version, violations, outcome, reviewer, reason, scope, conditions,"
+            " learnable, created_at) VALUES ('f0', %s, 'r1', 'a', 't', '{}', 'v', '[]',"
+            " 'approved', 'x', '', 'suggest', '{}', true, now())",
+            (held.call_id,),
+        )
+    with pytest.raises(Exception):  # noqa: B017
+        await store.decide_approval(held.call_id, "approved", "dana", "", entry)
+    assert (await store.get_call(held.call_id)).status == "pending_approval"
+
+
+async def test_the_stored_row_has_the_redacted_args_and_nothing_else(
+    stores: list[PostgresStore],
+) -> None:
+    from veto.feedback import Conditions, FeedbackEntry
+
+    store = stores[0]
+    held, _ = await store.check(
+        _inp("r1"), lambda _s: Decided(Decision("require_approval", [], "v"), 1)
+    )
+    entry = FeedbackEntry(
+        held.call_id,
+        "r1",
+        "agent",
+        "t",
+        {"amount": 5},
+        "v",
+        [],
+        "approved",
+        "dana",
+        "ok",
+        "suggest",
+        Conditions({}, {}, None),
+    )
+    await store.decide_approval(held.call_id, "approved", "dana", "ok", entry)
+    assert URL
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
+        cur = await conn.execute("SELECT row_to_json(f)::text FROM feedback f")
+        (text,) = (await cur.fetchone()) or ("",)
+    assert '"amount": 5' in text and "secret" not in text

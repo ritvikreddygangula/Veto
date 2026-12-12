@@ -548,3 +548,161 @@ async def test_list_calls_shows_reviews_and_results(make_store: StoreFactory) ->
     await store.report_result(call_id, "succeeded", {"refund_id": "R1"})
     (call,) = await store.list_calls()
     assert (call.status, call.reviewer, call.result) == ("succeeded", "dana", {"refund_id": "R1"})
+
+
+# --- feedback: what an admin meant, kept with the decision ---
+
+from veto.feedback import Conditions, FeedbackEntry  # noqa: E402
+
+NO_CONDITIONS = Conditions({}, {}, None)
+
+
+def _entry(
+    call_id: str,
+    scope: Any = "this_call",
+    *,
+    outcome: Any = "approved",
+    conditions: Conditions = NO_CONDITIONS,
+    tool: str = "issue_refund",
+    args: dict[str, Any] | None = None,
+) -> FeedbackEntry:
+    return FeedbackEntry(
+        call_id=call_id,
+        run_id="r1",
+        agent_id="agent",
+        tool=tool,
+        args=args if args is not None else {"amount": 250},
+        policy_version=VERSION,
+        violations=[{"policy_id": "p1", "effect": "block", "message": "nope", "error": False}],
+        outcome=outcome,
+        reviewer="dana",
+        reason="damaged",
+        scope=scope,
+        conditions=conditions,
+    )
+
+
+@pytest.mark.parametrize(
+    ("scope", "conditions", "learnable"),
+    [
+        ("this_call", NO_CONDITIONS, False),
+        ("category", Conditions({"amount": 500.0}, {"reason": "damaged"}, "agent"), True),
+        ("suggest", NO_CONDITIONS, True),
+    ],
+)
+async def test_each_scope_round_trips(
+    make_store: StoreFactory, scope: str, conditions: Conditions, learnable: bool
+) -> None:
+    store = await make_store(clock=FakeClock())
+    call_id = await _pending(store)
+    entry = _entry(call_id, scope, conditions=conditions)
+    rec = await store.decide_approval(call_id, "approved", "dana", "damaged", entry)
+    assert rec.status == "approved"
+    (row,) = await store.list_feedback()
+    assert row.entry == entry
+    assert row.entry.learnable is learnable
+    assert row.created_at == rec.reviewed_at
+    assert row.feedback_id
+
+
+async def test_a_denial_is_feedback_too(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(
+        call_id,
+        "denied",
+        "dana",
+        "no",
+        _entry(
+            call_id,
+            "category",
+            outcome="denied",
+            conditions=Conditions({"amount": 100.0}, {}, None),
+        ),
+    )
+    (row,) = await store.list_feedback()
+    assert row.entry.outcome == "denied" and row.entry.scope == "category"
+
+
+async def test_a_decision_without_feedback_writes_no_row(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "")
+    assert await store.list_feedback() == []
+
+
+async def test_deciding_twice_keeps_one_feedback_row(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "", _entry(call_id))
+    with pytest.raises(ConflictError):
+        await store.decide_approval(call_id, "denied", "eli", "", _entry(call_id, outcome="denied"))
+    (row,) = await store.list_feedback()
+    assert row.entry.outcome == "approved"
+
+
+async def test_two_admins_at_once_leave_one_winner_and_one_row(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    results = await asyncio.gather(
+        store.decide_approval(call_id, "approved", "a", "", _entry(call_id)),
+        store.decide_approval(call_id, "denied", "b", "", _entry(call_id, outcome="denied")),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, ConflictError) for r in results) == 1
+    assert len(await store.list_feedback()) == 1
+
+
+async def test_feedback_for_an_unknown_call_is_not_found(make_store: StoreFactory) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.decide_approval("nope", "approved", "dana", "", _entry("nope"))
+    assert await store.list_feedback() == []
+
+
+async def test_list_feedback_filters_orders_and_limits(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    ids = [await _pending(store, run_id=f"r{i}") for i in range(3)]
+    scopes = ["this_call", "suggest", "suggest"]
+    for cid, scope in zip(ids, scopes, strict=True):
+        await store.decide_approval(cid, "approved", "dana", "", _entry(cid, scope))
+    other, _ = await store.check(
+        _inp(run_id="r9", tool="send_email"), lambda _s: _decided("require_approval")
+    )
+    await store.decide_approval(
+        other.call_id, "approved", "dana", "", _entry(other.call_id, "suggest", tool="send_email")
+    )
+    everything = await store.list_feedback()
+    assert [r.entry.call_id for r in everything] == [other.call_id, *reversed(ids)]  # newest first
+    assert len(await store.list_feedback(scope="suggest")) == 3
+    assert [r.entry.call_id for r in await store.list_feedback(tool="send_email")] == [
+        other.call_id
+    ]
+    assert len(await store.list_feedback(limit=2)) == 2
+
+
+async def test_a_successful_tool_is_never_feedback(make_store: StoreFactory) -> None:
+    store = await make_store()
+    allowed, _ = await store.check(_inp(), _allow)
+    await store.report_result(allowed.call_id, "succeeded", {"ok": True})
+    held = await _pending(store)
+    await store.decide_approval(held, "approved", "dana", "")
+    await store.report_result(held, "succeeded", {"ok": True})
+    assert await store.list_feedback() == []
+
+
+async def test_purge_deletes_only_older_feedback_and_touches_no_call(
+    make_store: StoreFactory,
+) -> None:
+    clock = FakeClock()
+    store = await make_store(clock=clock)
+    old = await _pending(store, run_id="old")
+    await store.decide_approval(old, "approved", "dana", "", _entry(old))
+    cutoff = clock.now  # the next decision happens at or after this moment
+    new = await _pending(store, run_id="new")
+    await store.decide_approval(new, "approved", "dana", "", _entry(new))
+    calls_before = await store.list_calls()
+    assert await store.purge_feedback(cutoff) == 1
+    assert [r.entry.call_id for r in await store.list_feedback()] == [new]
+    assert await store.list_calls() == calls_before
+    assert await store.purge_feedback(cutoff) == 0
