@@ -48,9 +48,7 @@ def _fail(command: str, message: str, code: int = 2) -> int:
 async def _read_stored(database_url: str) -> list[CallRecord]:
     from veto.state.postgres import PostgresStore
 
-    store = PostgresStore(
-        database_url, min_size=1, max_size=1, open_timeout=3.0, connect_timeout=2
-    )
+    store = PostgresStore(database_url, min_size=1, max_size=1, open_timeout=3.0, connect_timeout=2)
     await store.open()
     try:
         return await store.list_calls()
