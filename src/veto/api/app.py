@@ -7,21 +7,26 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from time import perf_counter_ns
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 
+from veto.api.admin import make_admin_guard
 from veto.api.body import parse_body
 from veto.api.errors import install_error_handlers, store_errors
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
+    ApprovalDecisionRequest,
     CheckRequest,
     ResultRequest,
+    approval_json,
+    call_json,
+    call_status_json,
     check_json,
     policies_json,
     run_json,
 )
 from veto.engine import Call, Engine, RunState
-from veto.state.base import CheckInput, Decided, Store, utc_now
+from veto.state.base import CheckInput, Decided, Outcome, Store, utc_now
 
 
 def create_app(
@@ -82,6 +87,38 @@ def create_app(
         with store_errors():
             await store.report_result(call_id, body.status, body.result)
         return Response(status_code=204)
+
+    admin = [Depends(make_admin_guard(admin_token))]
+
+    @app.get("/v1/approvals", dependencies=admin)
+    async def list_approvals(limit: int = Query(100, ge=1, le=500)) -> JSONResponse:
+        pending = await store.list_pending(limit)
+        return JSONResponse({"approvals": [approval_json(r) for r in pending]})
+
+    async def decide(call_id: str, request: Request, outcome: Outcome) -> JSONResponse:
+        body = await parse_body(request, ApprovalDecisionRequest)
+        with store_errors():
+            record = await store.decide_approval(call_id, outcome, body.reviewer, body.reason)
+        request.state.log_fields = {
+            "run_id": record.run_id,
+            "call_id": record.call_id,
+            "outcome": outcome,
+        }
+        return JSONResponse(call_json(record))
+
+    @app.post("/v1/calls/{call_id}/approve", dependencies=admin)
+    async def approve(call_id: str, request: Request) -> JSONResponse:
+        return await decide(call_id, request, "approved")
+
+    @app.post("/v1/calls/{call_id}/deny", dependencies=admin)
+    async def deny(call_id: str, request: Request) -> JSONResponse:
+        return await decide(call_id, request, "denied")
+
+    @app.get("/v1/calls/{call_id}")
+    async def get_call(call_id: str) -> JSONResponse:
+        with store_errors():
+            record = await store.get_call(call_id)
+        return JSONResponse(call_status_json(record))
 
     @app.get("/v1/runs/{run_id}")
     async def get_run(run_id: str) -> JSONResponse:

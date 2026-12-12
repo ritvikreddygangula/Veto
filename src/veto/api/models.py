@@ -31,6 +31,15 @@ class ResultRequest(BaseModel):
     result: dict[str, Any] = Field(default_factory=dict)
 
 
+class ApprovalDecisionRequest(BaseModel):
+    """An admin's answer on a held call. The reviewer is as typed: one shared token (D-027)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reviewer: str = Field(min_length=1, max_length=128)
+    reason: str = Field(default="", max_length=1000)
+
+
 def rfc3339(value: datetime) -> str:
     """RFC 3339 in UTC with a Z suffix. Naive values are taken as UTC."""
     if value.tzinfo is None:
@@ -67,7 +76,27 @@ def call_json(rec: CallRecord) -> dict[str, Any]:
         "created_at": rfc3339(rec.created_at),
         "reported_at": rfc3339(rec.reported_at) if rec.reported_at else None,
         "latency_us": rec.latency_us,
+        "reviewer": rec.reviewer,
+        "review_reason": rec.review_reason,
+        "reviewed_at": rfc3339(rec.reviewed_at) if rec.reviewed_at else None,
     }
+
+
+def approval_json(rec: CallRecord) -> dict[str, Any]:
+    """A call waiting for a person. Admin only: it carries the call's args."""
+    return {
+        "call_id": rec.call_id,
+        "run_id": rec.run_id,
+        "tool": rec.tool,
+        "args": rec.args,
+        "violations": [violation_json(v) for v in rec.violations],
+        "created_at": rfc3339(rec.created_at),
+    }
+
+
+def call_status_json(rec: CallRecord) -> dict[str, Any]:
+    """What an agent may learn about its own call: where it stands, and why if decided."""
+    return {"call_id": rec.call_id, "status": rec.status, "reason": rec.review_reason}
 
 
 def run_json(view: RunView) -> dict[str, Any]:
