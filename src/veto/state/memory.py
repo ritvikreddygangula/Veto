@@ -23,6 +23,7 @@ from veto.state.base import (
     PolicyVersion,
     RunView,
     ShadowCandidate,
+    ShadowResult,
     check_pending,
     check_reportable,
     json_equal,
@@ -48,6 +49,7 @@ def _copy(rec: CallRecord) -> CallRecord:
         violations=list(rec.violations),
         result=copy.deepcopy(rec.result),
         context=copy.deepcopy(rec.context),
+        shadow=rec.shadow,
     )
 
 
@@ -239,6 +241,17 @@ class MemoryStore:
 
     async def get_shadow_candidate(self) -> ShadowCandidate | None:
         return self._shadow_sets[-1] if self._shadow_sets else None
+
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        run_id = self._call_run.get(call_id)
+        if run_id is None:
+            raise NotFoundError(f"call {call_id} not found")
+        async with self._lock(run_id):
+            run = self._runs[run_id]
+            i = run.index[call_id]
+            rec = run.records[i]
+            if rec.shadow is None:
+                run.records[i] = replace(rec, shadow=result)
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [

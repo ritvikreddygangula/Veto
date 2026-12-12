@@ -27,6 +27,7 @@ from veto.state.base import (
     PolicyVersion,
     RunView,
     ShadowCandidate,
+    ShadowResult,
     check_pending,
     check_reportable,
     run_state_from,
@@ -38,7 +39,7 @@ from veto.state.migrate import migrate
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
     " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at,"
-    " context"
+    " context, shadow"
 )
 
 
@@ -165,7 +166,7 @@ class PostgresStore:
             await conn.execute(
                 f"INSERT INTO calls ({_CALL_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " NULL, NULL, NULL, %s)",
+                " NULL, NULL, NULL, %s, NULL)",
                 (
                     record.call_id,
                     record.run_id,
@@ -379,6 +380,22 @@ class PostgresStore:
             row = await cur.fetchone()
         return None if row is None else ShadowCandidate(row[0], row[1], _utc(row[2]))
 
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        raw = {
+            "version": result.version,
+            "decision": result.decision,
+            "violations": [_violation_json(v) for v in result.violations],
+        }
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE calls SET shadow = %s WHERE call_id = %s AND shadow IS NULL",
+                (Jsonb(raw), call_id),
+            )
+            if cur.rowcount == 0:
+                found = await conn.execute("SELECT 1 FROM calls WHERE call_id = %s", (call_id,))
+                if await found.fetchone() is None:
+                    raise NotFoundError(f"call {call_id} not found")
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -504,6 +521,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         review_reason,
         reviewed_at,
         context,
+        shadow,
     ) = row
     return CallRecord(
         call_id=call_id,
@@ -524,4 +542,11 @@ def _record(row: Sequence[Any]) -> CallRecord:
         review_reason=review_reason,
         reviewed_at=None if reviewed_at is None else _utc(reviewed_at),
         context=context,
+        shadow=None if shadow is None else _shadow(shadow),
+    )
+
+
+def _shadow(raw: dict[str, Any]) -> ShadowResult:
+    return ShadowResult(
+        raw["version"], raw["decision"], [Violation(**v) for v in raw["violations"]]
     )

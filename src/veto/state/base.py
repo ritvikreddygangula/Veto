@@ -46,6 +46,15 @@ class Decided:
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowResult:
+    """What the shadow candidate decided for one call. It never changed the answer (D-044)."""
+
+    version: str
+    decision: str
+    violations: list[Violation]
+
+
+@dataclass(frozen=True, slots=True)
 class CallRecord:
     call_id: str
     run_id: str
@@ -65,6 +74,7 @@ class CallRecord:
     review_reason: str | None = None
     reviewed_at: datetime | None = None
     context: dict[str, Any] = field(default_factory=dict)
+    shadow: ShadowResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +205,11 @@ class Store(Protocol):
 
     async def get_shadow_candidate(self) -> ShadowCandidate | None:
         """The newest slot row, or None if the slot was never touched."""
+        ...
+
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        """Keep what the candidate decided for a call. The first result wins; the call's own
+        decision is untouched. NotFoundError for an unknown call."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...

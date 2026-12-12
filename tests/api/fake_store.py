@@ -139,6 +139,15 @@ class FakeStore:
     async def get_shadow_candidate(self) -> Any:
         return None
 
+    async def record_shadow(self, call_id: str, result: Any) -> None:
+        rec = self._calls.get(call_id)
+        if rec is None:
+            raise NotFoundError(f"call {call_id} not found")
+        if rec.shadow is None:
+            new = replace(rec, shadow=result)
+            self._runs[rec.run_id].calls[rec.seq - 1] = new
+            self._calls[call_id] = new
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [r for r in self._calls.values() if r.status == "pending_approval"]
         pending.sort(key=lambda r: (r.created_at, r.call_id))

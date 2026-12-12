@@ -911,3 +911,53 @@ async def test_a_candidate_must_be_a_stored_version(make_store: StoreFactory) ->
     with pytest.raises(NotFoundError):
         await store.set_shadow_candidate(_pv("zzz").version, "dana")
     assert await store.get_shadow_candidate() is None
+
+
+# --- shadow results: what the candidate decided for a call (D-044) ---
+
+from veto.state.base import ShadowResult  # noqa: E402
+
+_SHADOW = ShadowResult(
+    "sha256:cand00000000",
+    "allow",
+    [Violation("p1", "warn", "careful", False)],
+)
+
+
+async def test_a_shadow_result_is_stored_on_the_call(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    assert rec.shadow is None
+    await store.record_shadow(rec.call_id, _SHADOW)
+    assert (await store.get_call(rec.call_id)).shadow == _SHADOW
+    assert (await store.get_run("r1")).calls[0].shadow == _SHADOW
+
+
+async def test_recording_a_shadow_twice_keeps_the_first(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    await store.record_shadow(rec.call_id, _SHADOW)
+    await store.record_shadow(rec.call_id, ShadowResult("sha256:other0000000", "block", []))
+    assert (await store.get_call(rec.call_id)).shadow == _SHADOW
+
+
+async def test_recording_a_shadow_for_an_unknown_call_is_not_found(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.record_shadow("call_nope", _SHADOW)
+
+
+async def test_a_shadow_result_does_not_change_the_stored_decision(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    held, _ = await store.check(_inp(), lambda _s: _decided("require_approval"))
+    await store.record_shadow(held.call_id, _SHADOW)
+    after = await store.get_call(held.call_id)
+    assert (after.decision, after.status, after.violations) == (
+        held.decision,
+        held.status,
+        held.violations,
+    )
