@@ -12,7 +12,7 @@ import sys
 
 import uvicorn
 
-from veto import approvals_cli, feedback_cli
+from veto import approvals_cli, feedback_cli, policies_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
@@ -100,6 +100,7 @@ def _build_parser() -> argparse.ArgumentParser:
     approvals_cli.add_parser(sub)
     assist_cli.add_parser(sub)
     feedback_cli.add_parser(sub)
+    policies_cli.add_parser(sub)
     return parser
 
 
@@ -124,6 +125,16 @@ def _redact(message: str, database_url: str) -> str:
     return message.replace(str(password), "***") if password else message
 
 
+def _poll_seconds(text: str | None) -> float:
+    """VETO_POLICY_POLL as seconds: a duration such as 3s or 500ms, or 0 to turn polling off."""
+    if not text:
+        return 3.0
+    try:
+        return 0.0 if text == "0" else parse_duration_ms(text) / 1000
+    except ValueError:
+        raise ValueError("VETO_POLICY_POLL must look like 3s, 500ms or 0") from None
+
+
 def _serve(
     addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
@@ -140,6 +151,7 @@ def _serve(
             feedback_redact = parse_redact_paths(os.environ.get("VETO_FEEDBACK_REDACT"))
         except ValueError as exc:
             raise ValueError(f"VETO_FEEDBACK_REDACT: {exc}") from None
+        poll_seconds = _poll_seconds(os.environ.get("VETO_POLICY_POLL"))
         if webhook:
             parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
         if public_url:
@@ -201,6 +213,7 @@ def _serve(
                 store,
                 admin_token=admin_token,
                 feedback_redact=feedback_redact,
+                policy_poll_seconds=poll_seconds,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
             ),
             host=host,
@@ -282,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
+    if args.command == "policies":
+        return policies_cli.run_policies(args)
     if args.command == "feedback":
         return feedback_cli.run_feedback(args)
     if args.command == "rules":

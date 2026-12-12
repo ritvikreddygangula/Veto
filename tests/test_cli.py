@@ -141,7 +141,41 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "VETO_APPROVAL_WEBHOOK",
         "VETO_PUBLIC_URL",
         "VETO_FEEDBACK_REDACT",
+        "VETO_POLICY_POLL",
     ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
-    assert seen == {"admin_token": None, "notifier": None, "feedback_redact": ()}
+    assert seen == {
+        "admin_token": None,
+        "notifier": None,
+        "feedback_redact": (),
+        "policy_poll_seconds": 3.0,
+    }
+
+
+def test_serve_reads_the_policy_poll_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
+    for value, expected in (("500ms", 0.5), ("2s", 2.0), ("0", 0.0)):
+        monkeypatch.setenv("VETO_POLICY_POLL", value)
+        assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+        assert seen["policy_poll_seconds"] == expected
+
+
+def test_a_bad_policy_poll_exits_2_naming_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("VETO_POLICY_POLL", "abc")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
+    assert "VETO_POLICY_POLL" in capsys.readouterr().err

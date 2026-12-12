@@ -176,3 +176,42 @@ def test_serve_redacts_feedback_and_needs_a_scope() -> None:
     finally:
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=5)
+
+
+def test_serve_publishes_and_rolls_back_without_a_restart() -> None:
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    auth = {"Authorization": "Bearer tok"}
+    proc = subprocess.Popen(
+        [*VETO, "serve", "--addr", f"127.0.0.1:{port}", "--policies", "policies"],
+        stderr=subprocess.PIPE,
+        env={**os.environ, "VETO_ADMIN_TOKEN": "tok", "VETO_POLICY_POLL": "0"},
+    )
+    text = (
+        "version: 1\npolicies:\n  - id: no-delete\n    tools: [delete_account]\n"
+        '    effect: block\n    violation: "true"\n    message: nope\n'
+    )
+    try:
+        _wait_healthy(f"{base}/healthz")
+        with httpx.Client(base_url=base) as c:
+
+            def check(run: str) -> dict[str, str]:
+                body = {"run_id": run, "tool": "delete_account", "args": {}}
+                return dict(c.post("/v1/check", json=body).json())
+
+            first = check("p1")
+            assert first["decision"] == "allow"
+            start = first["policy_version"]
+            body = {"policies": text, "author": "dana", "parent": start}
+            published = c.post("/v1/policies", headers=auth, json=body)
+            assert published.status_code == 200
+            blocked = check("p2")
+            assert blocked["decision"] == "block"
+            assert blocked["policy_version"] == published.json()["version"]
+            back = c.post(f"/v1/policies/{start}/activate", headers=auth, json={"actor": "eli"})
+            assert back.status_code == 200
+            again = check("p3")
+            assert (again["decision"], again["policy_version"]) == ("allow", start)
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
