@@ -9,6 +9,7 @@ from time import perf_counter_ns
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.background import BackgroundTask
 
 from veto.api.admin import make_admin_guard
 from veto.api.body import parse_body
@@ -25,6 +26,7 @@ from veto.api.models import (
     policies_json,
     run_json,
 )
+from veto.api.notify import Notifier, safely
 from veto.engine import Call, Engine, RunState
 from veto.state.base import CheckInput, Decided, Outcome, Store, utc_now
 
@@ -35,6 +37,7 @@ def create_app(
     *,
     clock: Callable[[], datetime] = utc_now,
     admin_token: str | None = None,
+    notifier: Notifier | None = None,
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
@@ -44,6 +47,9 @@ def create_app(
         try:
             yield
         finally:
+            close = getattr(notifier, "aclose", None)
+            if close is not None:
+                await close()
             await store.close()
 
     app = FastAPI(title="Veto", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -72,14 +78,17 @@ def create_app(
 
         inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
         with store_errors():
-            record, _ = await store.check(inp, decide)
+            record, replayed = await store.check(inp, decide)
         request.state.log_fields = {
             "run_id": record.run_id,
             "tool": record.tool,
             "decision": record.decision,
             "policy_ids": [v.policy_id for v in record.violations],
         }
-        return JSONResponse(check_json(record))
+        notify = None
+        if notifier is not None and record.decision == "require_approval" and not replayed:
+            notify = BackgroundTask(safely(notifier), record)
+        return JSONResponse(check_json(record), background=notify)
 
     @app.post("/v1/calls/{call_id}/result")
     async def report_result(call_id: str, request: Request) -> Response:

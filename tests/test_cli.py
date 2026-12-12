@@ -83,3 +83,60 @@ def test_serve_flags_read_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VETO_SLOW_EVAL_WARN", "5ms")
     args = _build_parser().parse_args(["serve"])
     assert (args.policies, args.store, args.slow_eval_warn) == ("p.yaml", "memory", "5ms")
+
+
+@pytest.mark.parametrize("name", ["VETO_APPROVAL_WEBHOOK", "VETO_PUBLIC_URL"])
+def test_serve_rejects_a_non_http_url_in_the_environment(
+    name: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(name, "ftp://example.com/hook")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
+    err = capsys.readouterr().err
+    assert name in err and "http" in err
+
+
+def test_serve_wires_the_admin_token_and_webhook(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+    from veto.api.notify import WebhookNotifier
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    def fake_create_app(engine: object, store: object, **kw: object) -> object:
+        seen.update(kw)
+        return object()
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", fake_create_app)
+    monkeypatch.setenv("VETO_ADMIN_TOKEN", "tok")
+    monkeypatch.setenv("VETO_APPROVAL_WEBHOOK", "https://hooks.example.com/x")
+    monkeypatch.setenv("VETO_PUBLIC_URL", "https://veto.example.com")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+    assert seen["admin_token"] == "tok"
+    assert isinstance(seen["notifier"], WebhookNotifier)
+
+
+def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
+    for name in ("VETO_ADMIN_TOKEN", "VETO_APPROVAL_WEBHOOK", "VETO_PUBLIC_URL"):
+        monkeypatch.delenv(name, raising=False)
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+    assert seen == {"admin_token": None, "notifier": None}
