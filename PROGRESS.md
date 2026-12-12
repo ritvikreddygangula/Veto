@@ -528,3 +528,10 @@ Only real measurements, with the command, date and hardware.
 - Not done, by design: scope or intent on a decision (feature 3), per-admin identity.
 - Your steps: push `feat/approvals`, open the PR and merge it. After the merge, approve the `publish-sdk` run in the Actions tab to publish veto-guard 0.3.0. To try it: `export VETO_ADMIN_TOKEN=...; make run`, then `LLM_BASE_URL=http://localhost:11434/v1 make chat`, and in a third terminal `uv run veto approvals approve <id>`.
 
+
+### 2026-12-12: Plan for `feat/rule-assistant`
+
+- `feat/approvals` is merged (PR #14). Branched `feat/rule-assistant` off main (f364a70). Wrote `docs/superpowers/plans/2026-12-12-rule-assistant.md`: 12 tasks (dump rules, the gate, doctor findings and fix, stored calls, `rules doctor`, suggest, `test --suggest`, templates and `draft`, safe writer, optional LLM, docs).
+- Decisions proposed, waiting for your OK (D-030 to D-033 in the plan): doctor reads traces and optionally the database; only erroring rules get a fix, and only a behavior-preserving guard; suggest is a bounded clause search that never weakens a block rule; draft has three templates and takes values the sentence lacks with `--set`.
+- Cut from the roadmap on purpose: the LLM may pick a template and fill its fields, but does not write free-form CEL (its test cases would be labeled by the model itself).
+- No code written yet. The plan and this entry are uncommitted until you approve.
