@@ -24,8 +24,14 @@ from veto.engine import Call, Engine, RunState
 from veto.state.base import CheckInput, Decided, Store, utc_now
 
 
-def create_app(engine: Engine, store: Store, *, clock: Callable[[], datetime] = utc_now) -> FastAPI:
-    """Build the Veto app. Interactive docs are off: the API is unauthenticated."""
+def create_app(
+    engine: Engine,
+    store: Store,
+    *,
+    clock: Callable[[], datetime] = utc_now,
+    admin_token: str | None = None,
+) -> FastAPI:
+    """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

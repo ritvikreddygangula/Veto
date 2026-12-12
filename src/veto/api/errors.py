@@ -18,20 +18,25 @@ log = logging.getLogger("veto.api")
 
 _CODE_FOR_STATUS = {
     400: "invalid_request",
+    401: "unauthorized",
     404: "not_found",
     405: "method_not_allowed",
     409: "conflict",
     413: "payload_too_large",
+    503: "unavailable",
 }
 _LOC_PREFIXES = frozenset({"body", "query", "path", "header", "cookie"})
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self, status: int, code: str, message: str, headers: dict[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.headers = headers
 
 
 def from_store_error(exc: Exception) -> ApiError | None:
@@ -67,7 +72,7 @@ def error_response(
 
 def _api_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
-    return error_response(exc.status, exc.code, exc.message)
+    return error_response(exc.status, exc.code, exc.message, exc.headers)
 
 
 def _http_error(_: Request, exc: Exception) -> JSONResponse:
