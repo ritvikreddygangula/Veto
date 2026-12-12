@@ -73,6 +73,18 @@ class WebhookNotifier:
         except Exception as exc:
             log.warning("approval webhook to %s failed: %s", self._where, type(exc).__name__)
 
+    async def event(self, message: dict[str, Any]) -> None:
+        """POST any event message (an automatic activation or rollback). Never raises."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=self._timeout)
+        try:
+            resp = await self._client.post(self._url, json=message)
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            log.warning("event webhook to %s answered %s", self._where, exc.response.status_code)
+        except Exception as exc:
+            log.warning("event webhook to %s failed: %s", self._where, type(exc).__name__)
+
     async def aclose(self) -> None:
         if self._client is not None and self._owns_client:
             await self._client.aclose()
