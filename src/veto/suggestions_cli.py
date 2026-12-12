@@ -18,8 +18,11 @@ from typing import Any
 import httpx
 
 from veto import approvals_cli
+from veto.assist.llm import LlmClient, OpenAICompatible
+from veto.assist.templates import DraftError
 from veto.learn.gates import GateResult, gate_suggestion
 from veto.learn.propose import Proposal, Skipped, propose
+from veto.learn.reasons import read_reason
 from veto.learn.scope import Scope
 from veto.policy import PolicyError, PolicySet, dump_policies, parse_policies
 from veto.replay.traces import TraceError, load_traces
@@ -50,6 +53,11 @@ def add_parser(sub: Any) -> None:
     gen.add_argument("--traces", required=True, help="labeled traces the change must not break")
     gen.add_argument("--min-agree", type=_positive, default=3, help="agreeing decisions needed")
     gen.add_argument("--tool", default=None, help="only this tool")
+    gen.add_argument(
+        "--llm",
+        action="store_true",
+        help="read the reasons of `suggest` decisions with a model (env VETO_ASSIST_LLM_*)",
+    )
     lst = actions.add_parser("list", help="suggestions, newest first")
     lst.add_argument("--status", choices=STATUSES, default=None)
     lst.add_argument("--json", action="store_true", help="print the server's answer as JSON")
@@ -85,7 +93,7 @@ def run_suggestions(args: argparse.Namespace) -> int:
         ) as c:
             cmd = args.suggestions_command
             if cmd == "generate":
-                return _generate(c, args.traces, args.min_agree, args.tool, who)
+                return _generate(c, args.traces, args.min_agree, args.tool, who, args.llm)
             if cmd == "list":
                 return _list(c, args.status, args.json)
             if cmd == "show":
@@ -120,16 +128,26 @@ def _quiet(c: httpx.Client, path: str, **params: Any) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _generate(c: httpx.Client, traces_path: str, min_agree: int, tool: str | None, who: str) -> int:
+def _generate(
+    c: httpx.Client, traces_path: str, min_agree: int, tool: str | None, who: str, llm: bool
+) -> int:
     try:
         traces = load_traces(traces_path)
     except TraceError as exc:
         return _fail(str(exc))
+    client: LlmClient | None = None
+    if llm:
+        try:
+            client = OpenAICompatible.from_env()
+        except DraftError as exc:
+            return _fail(str(exc))
     fb = approvals_cli._json(c.get("/v1/feedback", params={"limit": 500}), PROG)
     versions = approvals_cli._json(c.get("/v1/policies/versions"), PROG)
     if fb is None or versions is None:
         return 1
     rows = [r for r in fb.get("feedback", []) if isinstance(r, dict)]
+    if client is not None:
+        rows = _read_reasons(client, rows)
     live = versions.get("active")
     if not isinstance(live, str):
         return _fail("the server has no active rule set", 1)
@@ -160,6 +178,23 @@ def _generate(c: httpx.Client, traces_path: str, min_agree: int, tool: str | Non
         if code:
             return code
     return 0
+
+
+def _read_reasons(client: LlmClient, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give each `suggest` decision without conditions the ones its reason supports."""
+    out: list[dict[str, Any]] = []
+    asked = read = 0
+    for row in rows:
+        if row.get("scope") == "suggest" and not row.get("conditions"):
+            asked += 1
+            got = read_reason(client, row)
+            if got is not None:
+                read += 1
+                row = {**row, "conditions": got.to_json()}
+        out.append(row)
+    if asked:
+        print(f"read {read} of {asked} reasons with the model")
+    return out
 
 
 def _post(c: httpx.Client, p: Proposal, result: GateResult, base: str, who: str) -> int:

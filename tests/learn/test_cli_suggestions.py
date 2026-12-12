@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -376,3 +376,64 @@ def test_an_unreachable_server_exits_1(
     monkeypatch.setattr("veto.approvals_cli._transport", httpx.MockTransport(refuse))
     assert main(["suggestions", "list"]) == 1
     assert "cannot reach" in capsys.readouterr().err
+
+
+class _FakeModel:
+    """Stands in for OpenAICompatible; answers every reason the same way."""
+
+    built = 0
+    answer: ClassVar[dict[str, Any]] = {
+        "arg_max": {"amount": 300},
+        "arg_equals": {"category": "damaged"},
+    }
+
+    @classmethod
+    def from_env(cls) -> "_FakeModel":
+        cls.built += 1
+        return cls()
+
+    def complete(self, system: str, user: str) -> str:
+        return json.dumps(self.answer)
+
+
+def _suggest_rows(n: int = 3) -> list[dict[str, Any]]:
+    return [
+        _row(i, scope="suggest", conditions={}, reason="small damaged parcels, up to 300")
+        for i in range(1, n + 1)
+    ]
+
+
+def test_llm_reads_reasons_so_unscoped_decisions_can_become_a_suggestion(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setattr("veto.suggestions_cli.OpenAICompatible", _FakeModel)
+    _FakeModel.built = 0
+    routes = _base_routes(_suggest_rows())
+    routes[("POST", "/v1/suggestions")] = httpx.Response(201, json=_made())
+    seen = _serve(monkeypatch, routes)
+    assert main(["suggestions", "generate", "--traces", _traces(tmp_path), "--llm"]) == 0
+    assert _FakeModel.built == 1
+    assert len([r for r in seen if r.method == "POST"]) == 1
+    assert "read 3 of 3 reasons" in capsys.readouterr().out
+
+
+def test_without_llm_the_model_is_never_built_and_unscoped_decisions_are_skipped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setattr("veto.suggestions_cli.OpenAICompatible", _FakeModel)
+    _FakeModel.built = 0
+    seen = _serve(monkeypatch, _base_routes(_suggest_rows()))
+    assert main(["suggestions", "generate", "--traces", _traces(tmp_path)]) == 0
+    assert _FakeModel.built == 0
+    assert "no scope" in capsys.readouterr().out
+    assert not [r for r in seen if r.method == "POST"]
+
+
+def test_llm_without_its_settings_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    for name in ("VETO_ASSIST_LLM_URL", "VETO_ASSIST_LLM_MODEL", "VETO_ASSIST_LLM_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    _serve(monkeypatch, _base_routes(_suggest_rows()))
+    assert main(["suggestions", "generate", "--traces", _traces(tmp_path), "--llm"]) == 2
+    assert "VETO_ASSIST_LLM_URL" in capsys.readouterr().err
