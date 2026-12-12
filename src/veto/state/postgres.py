@@ -456,7 +456,12 @@ class PostgresStore:
             row = await cur.fetchone()
         return None if row is None else ShadowCandidate(row[0], row[1], _utc(row[2]))
 
-    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+    async def shadow_report(
+        self,
+        version: str,
+        limit: int = 50,
+        expected: Callable[[CallRecord], bool] | None = None,
+    ) -> ShadowReport:
         differs = "shadow->>'version' = %s AND shadow->>'decision' <> decision"
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -481,6 +486,7 @@ class PostgresStore:
             last_at=None if last_at is None else _utc(last_at),
             rows=rows,
             limit=limit,
+            expected=expected,
         )
 
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:

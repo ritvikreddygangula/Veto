@@ -63,6 +63,7 @@ def create_app(
     feedback_redact: Sequence[str] = (),
     policy_poll_seconds: float = 3.0,
     context_token: str | None = None,
+    suggest_min_shadow: int = 20,
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
@@ -323,5 +324,5 @@ def create_app(
         request.state.log_fields = {"candidate": row.version, "author": body.actor}
         return JSONResponse({"candidate": row.version})
 
-    install_suggestion_routes(app, runtime, store, admin, clock)
+    install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
     return app

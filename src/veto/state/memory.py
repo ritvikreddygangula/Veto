@@ -305,7 +305,12 @@ class MemoryStore:
     async def get_shadow_candidate(self) -> ShadowCandidate | None:
         return self._shadow_sets[-1] if self._shadow_sets else None
 
-    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+    async def shadow_report(
+        self,
+        version: str,
+        limit: int = 50,
+        expected: Callable[[CallRecord], bool] | None = None,
+    ) -> ShadowReport:
         shadowed = [
             r
             for run in self._runs.values()
@@ -326,6 +331,7 @@ class MemoryStore:
             last_at=max(times, default=None),
             rows=differing[: shadow.SCAN_CAP],
             limit=limit,
+            expected=expected,
         )
 
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:

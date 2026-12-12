@@ -82,6 +82,8 @@ class ShadowReport:
     last_at: datetime | None
     samples: list[ShadowSample]
     truncated: bool
+    # Disagreements a caller's predicate called unexpected (D-050); None without a predicate.
+    unexpected: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,8 +269,15 @@ class Store(Protocol):
         decision is untouched. NotFoundError for an unknown call."""
         ...
 
-    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
-        """What candidate `version` decided differently, from the calls it was run on."""
+    async def shadow_report(
+        self,
+        version: str,
+        limit: int = 50,
+        expected: Callable[[CallRecord], bool] | None = None,
+    ) -> ShadowReport:
+        """What candidate `version` decided differently, from the calls it was run on.
+
+        With `expected`, `unexpected` counts the disagreements it rejects."""
         ...
 
     async def put_policy_version(self, pv: PolicyVersion) -> PolicyVersion:

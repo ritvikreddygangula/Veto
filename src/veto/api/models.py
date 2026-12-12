@@ -89,11 +89,17 @@ class SuggestionRequest(BaseModel):
     author: str = Field(min_length=1, max_length=128)
 
 
-class RejectRequest(BaseModel):
+class SuggestionDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     reviewer: str = Field(min_length=1, max_length=128)
     reason: str = Field(default="", max_length=1000)
+
+
+class SuggestionActorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    actor: str = Field(min_length=1, max_length=128)
 
 
 def rfc3339(value: datetime) -> str:
@@ -230,6 +236,7 @@ def shadow_report_json(rep: ShadowReport) -> dict[str, Any]:
         "first_at": rfc3339(rep.first_at) if rep.first_at else None,
         "last_at": rfc3339(rep.last_at) if rep.last_at else None,
         "truncated": rep.truncated,
+        "unexpected": rep.unexpected,
         "samples": [
             {
                 "call_id": s.call_id,

@@ -160,6 +160,15 @@ def _poll_seconds(text: str | None) -> float:
         raise ValueError("VETO_POLICY_POLL must look like 3s, 500ms or 0") from None
 
 
+def _whole_number(name: str, raw: str | None, default: int) -> int:
+    """A whole number of 0 or more from the environment; unset or empty means the default."""
+    if raw is None or raw == "":
+        return default
+    if not raw.isascii() or not raw.isdigit():
+        raise ValueError(f"{name} must be a whole number of 0 or more")
+    return int(raw)
+
+
 def _serve(
     addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
@@ -177,6 +186,9 @@ def _serve(
         except ValueError as exc:
             raise ValueError(f"VETO_FEEDBACK_REDACT: {exc}") from None
         poll_seconds = _poll_seconds(os.environ.get("VETO_POLICY_POLL"))
+        suggest_min_shadow = _whole_number(
+            "VETO_SUGGEST_MIN_SHADOW", os.environ.get("VETO_SUGGEST_MIN_SHADOW"), 20
+        )
         if webhook:
             parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
         if public_url:
@@ -248,6 +260,7 @@ def _serve(
                 context_token=context_token,
                 feedback_redact=feedback_redact,
                 policy_poll_seconds=poll_seconds,
+                suggest_min_shadow=suggest_min_shadow,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
             ),
             host=host,

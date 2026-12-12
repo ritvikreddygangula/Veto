@@ -143,10 +143,12 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "VETO_FEEDBACK_REDACT",
         "VETO_POLICY_POLL",
         "VETO_CONTEXT_TOKEN",
+        "VETO_SUGGEST_MIN_SHADOW",
     ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
     assert seen == {
+        "suggest_min_shadow": 20,
         "admin_token": None,
         "context_token": None,
         "notifier": None,
@@ -181,6 +183,35 @@ def test_a_bad_policy_poll_exits_2_naming_it(
     monkeypatch.setenv("VETO_POLICY_POLL", "abc")
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
     assert "VETO_POLICY_POLL" in capsys.readouterr().err
+
+
+def test_serve_reads_the_suggestion_shadow_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
+    for value, expected in (("0", 0), ("7", 7)):
+        monkeypatch.setenv("VETO_SUGGEST_MIN_SHADOW", value)
+        assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+        assert seen["suggest_min_shadow"] == expected
+
+
+@pytest.mark.parametrize("bad", ["abc", "-1", "2.5", " "])
+def test_a_bad_suggestion_minimum_exits_2_naming_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    monkeypatch.setenv("VETO_SUGGEST_MIN_SHADOW", bad)
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
+    assert "VETO_SUGGEST_MIN_SHADOW" in capsys.readouterr().err
 
 
 def test_serve_passes_the_context_token(monkeypatch: pytest.MonkeyPatch) -> None:

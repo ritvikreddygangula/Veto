@@ -15,13 +15,18 @@ from fastapi.responses import JSONResponse
 
 from veto.api.body import parse_body
 from veto.api.errors import ApiError, store_errors
-from veto.api.models import RejectRequest, SuggestionRequest, suggestion_json
-from veto.api.runtime import PolicyRuntime
+from veto.api.models import (
+    SuggestionActorRequest,
+    SuggestionDecisionRequest,
+    SuggestionRequest,
+    suggestion_json,
+)
+from veto.api.runtime import PolicyRuntime, PublishError
 from veto.engine import Engine
-from veto.learn.scope import Scope, scope_clause
+from veto.learn.scope import Scope, scope_clause, scope_matches
 from veto.policy import PolicyError, PolicySet, dump_policies, parse_policies
 from veto.policy.diff import diff_policies, locked_changes
-from veto.state.base import ConflictError, PolicyVersion, Store, Suggestion, utc_now
+from veto.state.base import CallRecord, ConflictError, PolicyVersion, Store, Suggestion, utc_now
 
 
 def _invalid(message: str) -> ApiError:
@@ -58,12 +63,32 @@ def check_change(body: SuggestionRequest, active: PolicySet) -> PolicySet:
     return parsed
 
 
+INTENDED = {"narrow": "allow", "hold": "require_approval"}
+
+
+def expected_change(s: Suggestion) -> Callable[[CallRecord], bool]:
+    """A disagreement is expected when the call is in the suggestion's scope and the candidate
+    decided what the template is for (D-050). Anything else is a surprise."""
+    scope = Scope.from_json(s.scope)
+    want = INTENDED[s.template]
+
+    def expected(rec: CallRecord) -> bool:
+        return (
+            rec.shadow is not None
+            and rec.shadow.decision == want
+            and scope_matches(scope, rec.tool, rec.args, rec.context)
+        )
+
+    return expected
+
+
 def install_suggestion_routes(
     app: FastAPI,
     runtime: PolicyRuntime,
     store: Store,
     admin: Sequence[Any],
     clock: Callable[..., Any] = utc_now,
+    min_shadow: int = 20,
 ) -> None:
     async def live_version() -> str:
         await runtime.sync()
@@ -133,7 +158,7 @@ def install_suggestion_routes(
 
     @app.post("/v1/suggestions/{suggestion_id}/reject", dependencies=admin)
     async def reject(suggestion_id: str, request: Request) -> JSONResponse:
-        body = await parse_body(request, RejectRequest)
+        body = await parse_body(request, SuggestionDecisionRequest)
         with store_errors():
             done = await store.decide_suggestion(
                 suggestion_id, "rejected", body.reviewer, body.reason
@@ -141,3 +166,62 @@ def install_suggestion_routes(
             active = await live_version()
         request.state.log_fields = {"suggestion": done.id, "author": body.reviewer}
         return JSONResponse(suggestion_json(done, stale=done.base_version != active))
+
+    async def open_suggestion(suggestion_id: str) -> Suggestion:
+        """The suggestion, if it can still be acted on: proposed and built on the live rules."""
+        s = await store.get_suggestion(suggestion_id)
+        if s.status != "proposed":
+            raise ApiError(409, "conflict", f"suggestion is already {s.status}")
+        active = await live_version()
+        if s.base_version != active:
+            raise ApiError(409, "stale_suggestion", f"the active version is {active} now")
+        return s
+
+    @app.post("/v1/suggestions/{suggestion_id}/shadow", dependencies=admin)
+    async def shadow(suggestion_id: str, request: Request) -> JSONResponse:
+        body = await parse_body(request, SuggestionActorRequest)
+        try:
+            with store_errors():
+                s = await open_suggestion(suggestion_id)
+                content = (await store.get_policy_version(s.candidate_version)).content
+                await store.put_policy_version(
+                    PolicyVersion(
+                        s.candidate_version, content, "suggestion", s.base_version, clock()
+                    )
+                )
+                row = await runtime.set_candidate(s.candidate_version, body.actor)
+        except PublishError as exc:
+            raise ApiError(400, "invalid_policies", str(exc)) from None
+        request.state.log_fields = {"suggestion": s.id, "candidate": row.version}
+        return JSONResponse({"candidate": row.version})
+
+    @app.post("/v1/suggestions/{suggestion_id}/accept", dependencies=admin)
+    async def accept(suggestion_id: str, request: Request) -> JSONResponse:
+        body = await parse_body(request, SuggestionDecisionRequest)
+        try:
+            with store_errors():
+                s = await open_suggestion(suggestion_id)
+                rep = await store.shadow_report(s.candidate_version, 1, expected_change(s))
+                problems = []
+                if rep.checks < min_shadow:
+                    problems.append(f"{rep.checks} checks, at least {min_shadow} needed")
+                if rep.unexpected:
+                    problems.append(f"{rep.unexpected} unexpected disagreements")
+                if rep.truncated:
+                    problems.append("too many disagreements to read them all")
+                if problems:
+                    raise ApiError(
+                        409,
+                        "shadow_not_clean",
+                        "the shadow run is not clean: " + ", ".join(problems),
+                    )
+                stored, _ = await runtime.publish(
+                    s.content, body.reviewer, s.base_version, actor="learner"
+                )
+                done = await store.decide_suggestion(
+                    s.id, "accepted", body.reviewer, body.reason, stored.version
+                )
+        except PublishError as exc:
+            raise ApiError(400, "invalid_policies", str(exc)) from None
+        request.state.log_fields = {"suggestion": done.id, "author": body.reviewer}
+        return JSONResponse(suggestion_json(done, stale=False))

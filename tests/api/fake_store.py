@@ -161,7 +161,7 @@ class FakeStore:
     async def get_shadow_candidate(self) -> Any:
         return None
 
-    async def shadow_report(self, version: str, limit: int = 50) -> Any:
+    async def shadow_report(self, version: str, limit: int = 50, expected: Any = None) -> Any:
         from veto.state.shadow_report import build_report
 
         return build_report(

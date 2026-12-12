@@ -1130,3 +1130,16 @@ async def test_putting_an_existing_version_keeps_its_row(make_store: StoreFactor
     first = await store.put_policy_version(_pv("b", "original", author="dana"))
     again = await store.put_policy_version(_pv("b", "other", author="eve"))
     assert again == first and again.content == "original"
+
+
+async def test_the_report_counts_unexpected_disagreements_the_same_in_both_stores(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    a, _ = await _seed_shadows(store)
+    plain = await store.shadow_report(a)
+    assert plain.unexpected is None
+    rep = await store.shadow_report(a, expected=lambda r: r.tool == "x" or r.decision == "allow")
+    assert (rep.disagreements, rep.unexpected) == (2, 1)  # c3 differs from allow
+    none = await store.shadow_report(a, expected=lambda _r: True)
+    assert none.unexpected == 0
