@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 
 from veto.api.admin import make_admin_guard
 from veto.api.body import parse_body
+from veto.api.context import make_context_guard
 from veto.api.errors import ApiError, install_error_handlers, store_errors
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
@@ -43,6 +44,7 @@ from veto.feedback import (
     conditions_hold,
     parse_conditions,
     redact_args,
+    redact_context,
 )
 from veto.state.base import CheckInput, Decided, Outcome, Store, check_pending, utc_now
 
@@ -56,10 +58,12 @@ def create_app(
     notifier: Notifier | None = None,
     feedback_redact: Sequence[str] = (),
     policy_poll_seconds: float = 3.0,
+    context_token: str | None = None,
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
     runtime = PolicyRuntime(engine, store)
+    require_context_token = make_context_guard(context_token)
     log = logging.getLogger("veto.api")
 
     async def follow_store() -> None:
@@ -104,16 +108,21 @@ def create_app(
     @app.post("/v1/check")
     async def check(request: Request) -> JSONResponse:
         body = await parse_body(request, CheckRequest)
+        if "context" in body.model_fields_set:
+            require_context_token(request)  # before anything is stored
         now = clock()
         t0 = perf_counter_ns()
-        call = Call(body.run_id, body.agent_id, body.tool, body.args)
+        context = body.context
+        call = Call(body.run_id, body.agent_id, body.tool, body.args, context)
         live = runtime.engine  # read once: this check decides and reports on one rule set
 
         def decide(state: RunState) -> Decided:
             decision = live.evaluate(call, state, now)
             return Decided(decision, (perf_counter_ns() - t0) // 1000)
 
-        inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
+        inp = CheckInput(
+            body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key, context
+        )
         with store_errors():
             record, replayed = await store.check(inp, decide)
         request.state.log_fields = {
@@ -178,6 +187,7 @@ def create_app(
             reason=body.reason,
             scope=body.scope,
             conditions=conditions,
+            context=redact_context(held.context, feedback_redact),
         )
         with store_errors():
             record = await store.decide_approval(

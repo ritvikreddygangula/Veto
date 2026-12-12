@@ -142,11 +142,13 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "VETO_PUBLIC_URL",
         "VETO_FEEDBACK_REDACT",
         "VETO_POLICY_POLL",
+        "VETO_CONTEXT_TOKEN",
     ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
     assert seen == {
         "admin_token": None,
+        "context_token": None,
         "notifier": None,
         "feedback_redact": (),
         "policy_poll_seconds": 3.0,
@@ -179,3 +181,33 @@ def test_a_bad_policy_poll_exits_2_naming_it(
     monkeypatch.setenv("VETO_POLICY_POLL", "abc")
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
     assert "VETO_POLICY_POLL" in capsys.readouterr().err
+
+
+def test_serve_passes_the_context_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
+    monkeypatch.setenv("VETO_CONTEXT_TOKEN", "ctx")
+    monkeypatch.setenv("VETO_ADMIN_TOKEN", "adm")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+    assert seen["context_token"] == "ctx"
+
+
+def test_serve_refuses_a_context_token_equal_to_the_admin_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("VETO_CONTEXT_TOKEN", "same")
+    monkeypatch.setenv("VETO_ADMIN_TOKEN", "same")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
+    err = capsys.readouterr().err
+    assert "VETO_CONTEXT_TOKEN" in err and "differ" in err and "same" not in err
