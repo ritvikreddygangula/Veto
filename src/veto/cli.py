@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ipaddress
+import json
 import logging
 import os
 import sys
@@ -15,6 +16,7 @@ from veto import approvals_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
+from veto.assist.suggest import suggest
 from veto.config import parse_duration_ms
 from veto.engine import Engine
 from veto.logging import configure_logging
@@ -91,6 +93,9 @@ def _build_parser() -> argparse.ArgumentParser:
     test.add_argument("--json", action="store_true", help="print one JSON object")
     test.add_argument("--min-precision", type=_threshold, default=0.0)
     test.add_argument("--min-recall", type=_threshold, default=0.0)
+    test.add_argument(
+        "--suggest", action="store_true", help="propose a fix for each group of wrong answers"
+    )
     approvals_cli.add_parser(sub)
     assist_cli.add_parser(sub)
     return parser
@@ -232,11 +237,17 @@ def _threshold_failures(summary: Summary, min_precision: float, min_recall: floa
 
 
 def _test(
-    policies: str, traces: str, as_json: bool, min_precision: float, min_recall: float
+    policies: str,
+    traces: str,
+    as_json: bool,
+    min_precision: float,
+    min_recall: float,
+    suggest_fixes: bool = False,
 ) -> int:
     """Replay labeled traces. Exit 1 on a mismatch or missed threshold, 2 on a load error."""
     try:
-        engine = Engine.from_policy_set(load_policies(policies))
+        policy_set = load_policies(policies)
+        engine = Engine.from_policy_set(policy_set)
         lines = load_traces(traces)
     except (PolicyError, TraceError) as exc:
         print(f"veto test: {exc}", file=sys.stderr)
@@ -244,7 +255,16 @@ def _test(
     outcomes = replay_sync(engine, lines)
     summary = summarize(outcomes)
     render = render_json if as_json else render_text
-    print(render(outcomes, summary).rstrip("\n"))
+    report = render(outcomes, summary).rstrip("\n")
+    if suggest_fixes:
+        results = suggest(policy_set, lines)
+        if as_json:
+            payload = json.loads(report)
+            payload["suggestions"] = assist_cli.suggestions_json(results)
+            report = json.dumps(payload, indent=2, allow_nan=False)
+        else:
+            report += "\n\n" + assist_cli.render_suggestions(results)
+    print(report)
     failures = _threshold_failures(summary, min_precision, min_recall)
     for failure in failures:
         print(f"veto test: {failure}", file=sys.stderr)
@@ -261,7 +281,9 @@ def main(argv: list[str] | None = None) -> int:
         return approvals_cli.run_approvals(args)
     if args.command == "validate":
         return _validate(args.policies)
-    return _test(args.policies, args.traces, args.json, args.min_precision, args.min_recall)
+    return _test(
+        args.policies, args.traces, args.json, args.min_precision, args.min_recall, args.suggest
+    )
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from typing import Any
 
 from veto.assist.doctor import Finding, diagnose, unused_rules
 from veto.assist.sample import stored_sample, traces_sample
+from veto.assist.suggest import NoFix, Suggestion
 from veto.policy import PolicyError, PolicySet, load_policies
 from veto.replay.traces import TraceError, TraceLine
 from veto.state.base import CallRecord
@@ -141,3 +142,52 @@ def _render_json(
         )
     payload = {"sources": sources, "calls": calls, "findings": out, "unused_rules": unused}
     return json.dumps(payload, indent=2, allow_nan=False)
+
+
+def render_suggestions(results: list[Suggestion | NoFix]) -> str:
+    """The `suggestions:` section of `veto test --suggest`."""
+    if not results:
+        return "nothing to fix"
+    lines = ["suggestions:"]
+    for i, r in enumerate(results, start=1):
+        g = r.group
+        lines.append(f"  [{i}] {g.tool}: expected {g.expected}, got {g.got} ({len(g.steps)} calls)")
+        if isinstance(r, NoFix):
+            lines.append(f"      no fix: {r.reason}")
+            continue
+        remaining = r.report.summary.mismatches if r.report.summary else 0
+        lines += [
+            f"      change {r.policy_id} ({r.change}):",
+            f"        before: {r.before}",
+            f"        after:  {r.after}",
+            f"      fixes {r.fixes} of {r.group_size}; breaks nothing else; {remaining} wrong "
+            "answers remain in all",
+            "      the rule's message was not changed. The clause comes from the arguments in "
+            "your traces: check it against calls they do not cover.",
+        ]
+    return "\n".join(lines)
+
+
+def suggestions_json(results: list[Suggestion | NoFix]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for r in results:
+        item: dict[str, Any] = {
+            "tool": r.group.tool,
+            "expected": r.group.expected,
+            "got": r.group.got,
+            "calls": len(r.group.steps),
+        }
+        if isinstance(r, NoFix):
+            item["no_fix"] = r.reason
+        else:
+            item |= {
+                "policy_id": r.policy_id,
+                "change": r.change,
+                "before": r.before,
+                "after": r.after,
+                "fixes": r.fixes,
+                "group_size": r.group_size,
+                "remaining_mismatches": r.report.summary.mismatches if r.report.summary else 0,
+            }
+        out.append(item)
+    return out
