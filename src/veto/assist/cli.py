@@ -12,6 +12,7 @@ from typing import Any
 
 from veto.assist.doctor import Finding, diagnose, unused_rules
 from veto.assist.draft import Draft, draft
+from veto.assist.llm import LlmClient, OpenAICompatible, fill_with_llm
 from veto.assist.sample import stored_sample, traces_sample
 from veto.assist.suggest import NoFix, Suggestion
 from veto.assist.templates import DraftError
@@ -51,6 +52,12 @@ def add_parser(sub: Any) -> None:
     drafter.add_argument("--template", default=None, help="choose the template yourself")
     drafter.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
     drafter.add_argument("--traces", default=DEFAULT_TRACES, help="a .jsonl file or a directory")
+    drafter.add_argument(
+        "--llm",
+        action="store_true",
+        help="let a model pick the template and fill values (needs VETO_ASSIST_LLM_URL, "
+        "VETO_ASSIST_LLM_MODEL and VETO_ASSIST_LLM_KEY); only the sentence is sent",
+    )
     drafter.add_argument("--write-rule", metavar="FILE", help="add the rule to this policy file")
     drafter.add_argument("--write-cases", metavar="FILE", help="save the generated cases here")
 
@@ -255,18 +262,43 @@ def _gate_line(result: Draft) -> tuple[str, bool]:
     return f"gate: FAILED: {cases}, {seen}", False
 
 
+def _make_llm() -> LlmClient:
+    return OpenAICompatible.from_env()
+
+
+def _ask_model(sentence: str, chosen: str | None) -> tuple[str | None, dict[str, str]]:
+    """The model's template and values, or (None, {}) when its answer cannot be used."""
+    client = _make_llm()  # a missing setting is a usage error, so it is not caught here
+    try:
+        name, values = fill_with_llm(client, sentence)
+    except DraftError as exc:
+        print(f"veto rules draft: {exc}; using the keyword match instead", file=sys.stderr)
+        return None, {}
+    if chosen is not None and chosen != name:
+        return None, {}  # the person named a template: the model's pick is not used
+    return name, values
+
+
 def _draft(args: argparse.Namespace) -> int:
+    by_model = False
     try:
         values = _parse_values(args.values)
+        template = args.template
+        if args.llm:
+            picked, from_model = _ask_model(args.sentence, template)
+            if picked is not None:
+                by_model = template is None
+                template = picked
+                values = {**from_model, **values}
         policies = load_policies(args.policies)
         traces = load_traces(args.traces)
-        result = draft(args.sentence, values, policies, traces, args.template)
+        result = draft(args.sentence, values, policies, traces, template)
     except (PolicyError, TraceError) as exc:
         return _fail("draft", str(exc))
     except DraftError as exc:
         return _fail("draft", str(exc), 2 if exc.usage else 1)
     line, passed = _gate_line(result)
-    print(f"template: {result.template}")
+    print(f"template: {result.template}" + (" (chosen by the model)" if by_model else ""))
     print("rule:")
     print(policy_to_yaml(result.policy).rstrip("\n"))
     print(f"cases ({len(result.cases)}), as JSON lines:")
