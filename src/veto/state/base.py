@@ -46,6 +46,45 @@ class Decided:
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowResult:
+    """What the shadow candidate decided for one call. It never changed the answer (D-044)."""
+
+    version: str
+    decision: str
+    violations: list[Violation]
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowSample:
+    """One call where the candidate and the active rules decided differently."""
+
+    call_id: str
+    run_id: str
+    tool: str
+    active_decision: str
+    candidate_decision: str
+    active_rules: list[str]
+    candidate_rules: list[str]
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowReport:
+    """What one candidate version decided differently (D-045). `by_rule` and `by_change` are
+    counted over the disagreements that were read; `truncated` says more existed."""
+
+    version: str
+    checks: int
+    disagreements: int
+    by_rule: dict[str, int]
+    by_change: dict[str, int]
+    first_at: datetime | None
+    last_at: datetime | None
+    samples: list[ShadowSample]
+    truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class CallRecord:
     call_id: str
     run_id: str
@@ -65,6 +104,7 @@ class CallRecord:
     review_reason: str | None = None
     reviewed_at: datetime | None = None
     context: dict[str, Any] = field(default_factory=dict)
+    shadow: ShadowResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +122,15 @@ class PolicyVersion:
 class Activation:
     version: str
     previous: str | None
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowCandidate:
+    """One row of the candidate slot. `version` is None when the slot was cleared (D-043)."""
+
+    version: str | None
     actor: str
     at: datetime
 
@@ -177,6 +226,24 @@ class Store(Protocol):
 
     async def list_activations(self, limit: int = 100) -> list[Activation]:
         """Newest first."""
+        ...
+
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        """Make a stored version the shadow candidate, or clear the slot with None.
+        NotFoundError if the version is unknown."""
+        ...
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        """The newest slot row, or None if the slot was never touched."""
+        ...
+
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        """Keep what the candidate decided for a call. The first result wins; the call's own
+        decision is untouched. NotFoundError for an unknown call."""
+        ...
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        """What candidate `version` decided differently, from the calls it was run on."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...

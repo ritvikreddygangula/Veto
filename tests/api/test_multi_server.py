@@ -32,7 +32,9 @@ async def two() -> AsyncIterator[tuple[PolicyRuntime, PolicyRuntime, PostgresSto
     for s in stores:
         await s.open()  # migrates; the tables must exist before they are truncated
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs, feedback, policy_activations, policy_versions")
+        await conn.execute(
+            "TRUNCATE calls, runs, feedback, policy_activations, shadow_candidates, policy_versions"
+        )
     engine = Engine.from_policy_set(load_policies("policies"))
     a, b = PolicyRuntime(engine, stores[0]), PolicyRuntime(engine, stores[1])
     await a.sync()

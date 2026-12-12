@@ -12,6 +12,7 @@ from typing import Any
 from ulid import ULID
 
 from veto.feedback import FeedbackEntry, FeedbackRecord
+from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
     CallRecord,
@@ -22,6 +23,9 @@ from veto.state.base import (
     Outcome,
     PolicyVersion,
     RunView,
+    ShadowCandidate,
+    ShadowReport,
+    ShadowResult,
     check_pending,
     check_reportable,
     json_equal,
@@ -29,6 +33,7 @@ from veto.state.base import (
     status_for,
     utc_now,
 )
+from veto.state.shadow_report import build_report
 
 
 @dataclass(slots=True)
@@ -47,6 +52,7 @@ def _copy(rec: CallRecord) -> CallRecord:
         violations=list(rec.violations),
         result=copy.deepcopy(rec.result),
         context=copy.deepcopy(rec.context),
+        shadow=rec.shadow,
     )
 
 
@@ -60,6 +66,7 @@ class MemoryStore:
         self._versions: dict[str, PolicyVersion] = {}
         self._activations: list[Activation] = []
         self._policy_lock = asyncio.Lock()
+        self._shadow_sets: list[ShadowCandidate] = []
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -226,6 +233,51 @@ class MemoryStore:
 
     async def list_activations(self, limit: int = 100) -> list[Activation]:
         return list(reversed(self._activations))[:limit]
+
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        async with self._policy_lock:
+            if version is not None and version not in self._versions:
+                raise NotFoundError(f"policy version {version} not found")
+            row = ShadowCandidate(version, actor, self._clock())
+            self._shadow_sets.append(row)
+            return row
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        return self._shadow_sets[-1] if self._shadow_sets else None
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        shadowed = [
+            r
+            for run in self._runs.values()
+            for r in run.records
+            if r.shadow is not None and r.shadow.version == version
+        ]
+        differing = sorted(
+            (r for r in shadowed if r.shadow is not None and r.shadow.decision != r.decision),
+            key=lambda r: (r.created_at, r.call_id),
+            reverse=True,
+        )
+        times = [r.created_at for r in shadowed]
+        return build_report(
+            version,
+            checks=len(shadowed),
+            disagreements=len(differing),
+            first_at=min(times, default=None),
+            last_at=max(times, default=None),
+            rows=differing[: shadow.SCAN_CAP],
+            limit=limit,
+        )
+
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        run_id = self._call_run.get(call_id)
+        if run_id is None:
+            raise NotFoundError(f"call {call_id} not found")
+        async with self._lock(run_id):
+            run = self._runs[run_id]
+            i = run.index[call_id]
+            rec = run.records[i]
+            if rec.shadow is None:
+                run.records[i] = replace(rec, shadow=result)
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [

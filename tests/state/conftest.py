@@ -39,7 +39,8 @@ async def make_store(request: pytest.FixtureRequest) -> AsyncIterator[StoreFacto
         created.append(store)
         async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
             await conn.execute(
-                "TRUNCATE calls, runs, feedback, policy_activations, policy_versions"
+                "TRUNCATE calls, runs, feedback, policy_activations, "
+                "shadow_candidates, policy_versions"
             )
         return store
 

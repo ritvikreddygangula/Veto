@@ -881,3 +881,135 @@ async def test_feedback_keeps_the_context(make_store: StoreFactory) -> None:
     await store.decide_approval(held.call_id, "approved", "dana", "ok", entry)
     (row,) = await store.list_feedback()
     assert row.entry.context == CLAIM
+
+
+# --- shadow candidate: one stored version evaluated next to the active one (D-043) ---
+
+
+async def test_no_candidate_until_one_is_set(make_store: StoreFactory) -> None:
+    store = await make_store()
+    assert await store.get_shadow_candidate() is None
+
+
+async def test_set_then_clear_the_candidate(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b"), one.version)
+    got = await store.set_shadow_candidate(one.version, "dana")
+    assert (got.version, got.actor) == (one.version, "dana")
+    assert await store.get_shadow_candidate() == got
+    cleared = await store.set_shadow_candidate(None, "eli")
+    assert cleared.version is None and cleared.actor == "eli"
+    assert (await store.get_shadow_candidate()) == cleared
+    again = await store.set_shadow_candidate(two.version, "dana")
+    assert (await store.get_shadow_candidate()) == again
+
+
+async def test_a_candidate_must_be_a_stored_version(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.publish_policy(_pv("a"), None)
+    with pytest.raises(NotFoundError):
+        await store.set_shadow_candidate(_pv("zzz").version, "dana")
+    assert await store.get_shadow_candidate() is None
+
+
+# --- shadow results: what the candidate decided for a call (D-044) ---
+
+from veto.state.base import ShadowResult  # noqa: E402
+
+_SHADOW = ShadowResult(
+    "sha256:cand00000000",
+    "allow",
+    [Violation("p1", "warn", "careful", False)],
+)
+
+
+async def test_a_shadow_result_is_stored_on_the_call(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    assert rec.shadow is None
+    await store.record_shadow(rec.call_id, _SHADOW)
+    assert (await store.get_call(rec.call_id)).shadow == _SHADOW
+    assert (await store.get_run("r1")).calls[0].shadow == _SHADOW
+
+
+async def test_recording_a_shadow_twice_keeps_the_first(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    await store.record_shadow(rec.call_id, _SHADOW)
+    await store.record_shadow(rec.call_id, ShadowResult("sha256:other0000000", "block", []))
+    assert (await store.get_call(rec.call_id)).shadow == _SHADOW
+
+
+async def test_recording_a_shadow_for_an_unknown_call_is_not_found(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.record_shadow("call_nope", _SHADOW)
+
+
+async def test_a_shadow_result_does_not_change_the_stored_decision(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    held, _ = await store.check(_inp(), lambda _s: _decided("require_approval"))
+    await store.record_shadow(held.call_id, _SHADOW)
+    after = await store.get_call(held.call_id)
+    assert (after.decision, after.status, after.violations) == (
+        held.decision,
+        held.status,
+        held.violations,
+    )
+
+
+# --- the shadow report (D-045) ---
+
+
+def _shadowed(version: str, decision: str, rules: tuple[str, ...] = ()) -> ShadowResult:
+    return ShadowResult(version, decision, [Violation(r, "block", "m", False) for r in rules])
+
+
+async def _seed_shadows(store: Any) -> tuple[str, str]:
+    """Four calls shadowed by cand A (two disagree), one by cand B, one not shadowed."""
+    a, b = "sha256:aaaaaaaaaaaa", "sha256:bbbbbbbbbbbb"
+    plan = [
+        ("c1", "allow", _shadowed(a, "allow")),
+        ("c2", "allow", _shadowed(a, "block", ("hard",))),
+        ("c3", "require_approval", _shadowed(a, "allow")),
+        ("c4", "allow", _shadowed(a, "allow")),
+        ("c5", "allow", _shadowed(b, "block", ("hard",))),
+        ("c6", "allow", None),
+    ]
+    for run, decision, shadow in plan:
+        rec, _ = await store.check(_inp(run_id=run), lambda _s, d=decision: _decided(d))
+        if shadow is not None:
+            await store.record_shadow(rec.call_id, shadow)
+    return a, b
+
+
+async def test_the_report_counts_one_candidate_and_ignores_the_rest(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    a, b = await _seed_shadows(store)
+    rep = await store.shadow_report(a)
+    assert (rep.checks, rep.disagreements) == (4, 2)
+    assert rep.by_change == {"allow -> block": 1, "require_approval -> allow": 1}
+    assert rep.by_rule == {"hard": 1, "p1": 1}
+    assert [s.run_id for s in rep.samples] == ["c3", "c2"]
+    assert rep.first_at is not None and rep.last_at is not None and rep.first_at < rep.last_at
+    other = await store.shadow_report(b)
+    assert (other.checks, other.disagreements) == (1, 1)
+    assert (await store.shadow_report("sha256:cccccccccccc")).checks == 0
+
+
+async def test_the_report_marks_a_cut_off_scan(
+    make_store: StoreFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = await make_store(clock=FakeClock())
+    a, _ = await _seed_shadows(store)
+    monkeypatch.setattr("veto.state.shadow_report.SCAN_CAP", 1)
+    rep = await store.shadow_report(a)
+    assert rep.disagreements == 2 and rep.truncated is True
+    assert [s.run_id for s in rep.samples] == ["c3"]

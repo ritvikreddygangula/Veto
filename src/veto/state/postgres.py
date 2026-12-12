@@ -16,6 +16,7 @@ from ulid import ULID
 
 from veto.engine import Violation
 from veto.feedback import Conditions, FeedbackEntry, FeedbackRecord
+from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
     CallRecord,
@@ -26,6 +27,9 @@ from veto.state.base import (
     Outcome,
     PolicyVersion,
     RunView,
+    ShadowCandidate,
+    ShadowReport,
+    ShadowResult,
     check_pending,
     check_reportable,
     run_state_from,
@@ -33,11 +37,12 @@ from veto.state.base import (
     utc_now,
 )
 from veto.state.migrate import migrate
+from veto.state.shadow_report import build_report
 
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
     " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at,"
-    " context"
+    " context, shadow"
 )
 
 
@@ -164,7 +169,7 @@ class PostgresStore:
             await conn.execute(
                 f"INSERT INTO calls ({_CALL_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " NULL, NULL, NULL, %s)",
+                " NULL, NULL, NULL, %s, NULL)",
                 (
                     record.call_id,
                     record.run_id,
@@ -359,6 +364,68 @@ class PostgresStore:
             )
             return [Activation(r[0], r[1], r[2], _utc(r[3])) for r in await cur.fetchall()]
 
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        now = self._clock()
+        async with self._pool.connection() as conn, conn.transaction():
+            if version is not None:
+                await self._version(conn, version)  # NotFoundError if unknown
+            await conn.execute(
+                "INSERT INTO shadow_candidates (version, actor, at) VALUES (%s, %s, %s)",
+                (version, actor, now),
+            )
+        return ShadowCandidate(version, actor, now)
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT version, actor, at FROM shadow_candidates ORDER BY set_id DESC LIMIT 1"
+            )
+            row = await cur.fetchone()
+        return None if row is None else ShadowCandidate(row[0], row[1], _utc(row[2]))
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        differs = "shadow->>'version' = %s AND shadow->>'decision' <> decision"
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT count(*), min(created_at), max(created_at) FROM calls"
+                " WHERE shadow->>'version' = %s",
+                (version,),
+            )
+            checks, first_at, last_at = await _one(cur)
+            cur = await conn.execute(f"SELECT count(*) FROM calls WHERE {differs}", (version,))
+            (disagreements,) = await _one(cur)
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE {differs}"
+                " ORDER BY created_at DESC, call_id DESC LIMIT %s",
+                (version, shadow.SCAN_CAP),
+            )
+            rows = [_record(row) for row in await cur.fetchall()]
+        return build_report(
+            version,
+            checks=checks,
+            disagreements=disagreements,
+            first_at=None if first_at is None else _utc(first_at),
+            last_at=None if last_at is None else _utc(last_at),
+            rows=rows,
+            limit=limit,
+        )
+
+    async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
+        raw = {
+            "version": result.version,
+            "decision": result.decision,
+            "violations": [_violation_json(v) for v in result.violations],
+        }
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE calls SET shadow = %s WHERE call_id = %s AND shadow IS NULL",
+                (Jsonb(raw), call_id),
+            )
+            if cur.rowcount == 0:
+                found = await conn.execute("SELECT 1 FROM calls WHERE call_id = %s", (call_id,))
+                if await found.fetchone() is None:
+                    raise NotFoundError(f"call {call_id} not found")
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -484,6 +551,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         review_reason,
         reviewed_at,
         context,
+        shadow,
     ) = row
     return CallRecord(
         call_id=call_id,
@@ -504,4 +572,11 @@ def _record(row: Sequence[Any]) -> CallRecord:
         review_reason=review_reason,
         reviewed_at=None if reviewed_at is None else _utc(reviewed_at),
         context=context,
+        shadow=None if shadow is None else _shadow(shadow),
+    )
+
+
+def _shadow(raw: dict[str, Any]) -> ShadowResult:
+    return ShadowResult(
+        raw["version"], raw["decision"], [Violation(**v) for v in raw["violations"]]
     )

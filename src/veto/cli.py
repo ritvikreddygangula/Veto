@@ -9,10 +9,12 @@ import json
 import logging
 import os
 import sys
+from typing import Any
 
+import httpx
 import uvicorn
 
-from veto import approvals_cli, feedback_cli, policies_cli
+from veto import approvals_cli, feedback_cli, policies_cli, shadow_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
@@ -22,6 +24,8 @@ from veto.engine import Engine
 from veto.feedback import parse_redact_paths
 from veto.logging import configure_logging
 from veto.policy import PolicyError, load_policies
+from veto.replay.feedback_cases import counterexamples as counterexamples_for
+from veto.replay.feedback_cases import feedback_cases
 from veto.replay.metrics import Summary, summarize
 from veto.replay.report import render_json, render_text
 from veto.replay.runner import replay_sync
@@ -97,10 +101,31 @@ def _build_parser() -> argparse.ArgumentParser:
     test.add_argument(
         "--suggest", action="store_true", help="propose a fix for each group of wrong answers"
     )
+    test.add_argument(
+        "--feedback",
+        action="store_true",
+        help="also replay stored admin decisions as labeled cases (needs VETO_ADMIN_TOKEN)",
+    )
+    test.add_argument(
+        "--counterexamples",
+        action="store_true",
+        help="also replay boundary cases around approved decisions (needs --feedback, --baseline)",
+    )
+    test.add_argument(
+        "--baseline",
+        default=None,
+        help="the rules in force today: they label the counterexamples",
+    )
+    test.add_argument(
+        "--url",
+        default=os.environ.get("VETO_URL") or approvals_cli.DEFAULT_URL,
+        help="the Veto server --feedback reads from (env VETO_URL)",
+    )
     approvals_cli.add_parser(sub)
     assist_cli.add_parser(sub)
     feedback_cli.add_parser(sub)
     policies_cli.add_parser(sub)
+    shadow_cli.add_parser(sub)
     return parser
 
 
@@ -265,6 +290,35 @@ def _threshold_failures(summary: Summary, min_precision: float, min_recall: floa
     return failures
 
 
+def _fetch_feedback(url: str) -> list[dict[str, Any]] | int:
+    """Stored admin decisions from the server, or the exit code after printing why not."""
+    token = os.environ.get("VETO_ADMIN_TOKEN")
+    if not token:
+        print(
+            "veto test: --feedback needs VETO_ADMIN_TOKEN (the server's admin token)",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        with httpx.Client(
+            base_url=url,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=15.0,
+            transport=approvals_cli._transport,
+        ) as c:
+            data = approvals_cli._json(c.get("/v1/feedback", params={"limit": 500}), "veto test")
+    except httpx.TransportError as exc:
+        print(f"veto test: cannot reach {url} ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    if data is None:
+        return 1
+    rows = data.get("feedback")
+    if not isinstance(rows, list):
+        print("veto test: unexpected answer from the server", file=sys.stderr)
+        return 1
+    return [r for r in rows if isinstance(r, dict)]
+
+
 def _test(
     policies: str,
     traces: str,
@@ -272,15 +326,40 @@ def _test(
     min_precision: float,
     min_recall: float,
     suggest_fixes: bool = False,
+    *,
+    feedback_url: str | None = None,
+    counterexample_baseline: str | None = None,
+    counterexamples: bool = False,
 ) -> int:
     """Replay labeled traces. Exit 1 on a mismatch or missed threshold, 2 on a load error."""
+    if counterexamples and feedback_url is None:
+        print("veto test: --counterexamples needs --feedback", file=sys.stderr)
+        return 2
+    if counterexamples and counterexample_baseline is None:
+        print(
+            "veto test: --counterexamples needs --baseline DIR (the rules in force)",
+            file=sys.stderr,
+        )
+        return 2
     try:
         policy_set = load_policies(policies)
         engine = Engine.from_policy_set(policy_set)
         lines = load_traces(traces)
+        baseline = (
+            Engine.from_policy_set(load_policies(counterexample_baseline))
+            if counterexamples and counterexample_baseline
+            else None
+        )
     except (PolicyError, TraceError) as exc:
         print(f"veto test: {exc}", file=sys.stderr)
         return 2
+    if feedback_url is not None:
+        rows = _fetch_feedback(feedback_url)
+        if isinstance(rows, int):
+            return rows
+        lines = [*lines, *feedback_cases(rows)]
+        if baseline is not None:
+            lines = [*lines, *counterexamples_for(rows, baseline)]
     outcomes = replay_sync(engine, lines)
     summary = summarize(outcomes)
     render = render_json if as_json else render_text
@@ -306,6 +385,8 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
     if args.command == "policies":
         return policies_cli.run_policies(args)
+    if args.command == "shadow":
+        return shadow_cli.run_shadow(args)
     if args.command == "feedback":
         return feedback_cli.run_feedback(args)
     if args.command == "rules":
@@ -315,7 +396,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "validate":
         return _validate(args.policies)
     return _test(
-        args.policies, args.traces, args.json, args.min_precision, args.min_recall, args.suggest
+        args.policies,
+        args.traces,
+        args.json,
+        args.min_precision,
+        args.min_recall,
+        args.suggest,
+        feedback_url=args.url if args.feedback else None,
+        counterexample_baseline=args.baseline,
+        counterexamples=args.counterexamples,
     )
 
 

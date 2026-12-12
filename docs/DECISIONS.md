@@ -303,3 +303,27 @@ Context: facts must be usable in rules, reproducible later, and not leak to the 
 Chosen: CEL gets a top-level `context` map (`{}` when none), never merged into `call.args`; integers keep their type like `call`; NaN, infinity and lone surrogates fail closed like the same values in args. A fact that is absent is a missing key, so the rule follows its `on_error` (default `violate`). The context is stored with the call (`calls.context`) and shown to admins on approvals and feedback, never on the run or call endpoints agents can read. A retry with the same idempotency key returns the stored call whatever context it carries. Feedback copies the context (`feedback.context`); `VETO_FEEDBACK_REDACT` paths that start with `context.` apply to that copy (prefix removed) and all other paths to the args. Replay traces take an optional `context`.
 Reason: one key names one call, so a retry must not re-decide it; admins need to see what the rules saw. Cost: the stored call keeps the real context (only the feedback copy is redacted), so facts with secrets are in the database; past calls' context is not in `history`; an argument literally named `context` cannot be redacted by a path starting `context.`.
 Revisit when: facts need types or schemas, or rules need earlier calls' facts.
+
+## D-043: One shadow candidate, kept in the store   (2026-12-15, shadow testing)
+Context: a rule change should be seen on real traffic before it decides anything, from any server.
+Chosen: one candidate at a time, any stored version except the active one (`400` for the active one or one that does not compile, `404` if unknown). Set and clear are rows in an append-only `shadow_candidates` table (null version means cleared), newest wins. Servers follow it with the same poll as the active version. When the candidate becomes the active version (a publish or rollback to it) the next refresh writes a clearing row, so rolling back later does not bring it back. A stored candidate that does not compile is logged once and skipped.
+Reason: the same shape as activations (D-037) and the same propagation (D-040). Cost: one candidate only; up to one poll interval before another server shadows it.
+Revisit when: several candidates must be compared at once.
+
+## D-044: The candidate runs after the answer and cannot change it   (2026-12-15, shadow testing)
+Context: shadowing must not slow or alter a check.
+Chosen: the active decision is made and returned first. The candidate is evaluated in a background task after the response, on the run state and time the active decision used, and its result `{version, decision, violations}` is written to `calls.shadow` (first write wins). Any failure is logged (the type name only) and dropped. Each check reads the live engine and the candidate once. A retry answered from an idempotency key is not shadowed again. The stored latency is measured before the candidate runs.
+Reason: the answer, the stored decision and the latency are the active rules' alone. Cost: one more evaluation on the same event loop and one more small write per check, with no sampling.
+Revisit when: shadow load matters (sampling, a worker thread or process).
+
+## D-045: What a disagreement is, and what the report reads   (2026-12-15, shadow testing)
+Context: admins need to know where a change would alter what happens.
+Chosen: a disagreement is a different decision (allow, require_approval, block). Rules that fired on one side only are counted per rule across disagreeing calls (`by_rule`), changes as `active -> candidate` (`by_change`). A call where only the fired rules differ is not a disagreement. The report covers calls whose `shadow.version` is the requested one: `checks`, `disagreements`, `first_at`, `last_at` (the evidence feature 8 needs), the newest 50 disagreements, and counts over at most the newest 5000 disagreements, with `truncated: true` past that. It is derived from the stored calls, so it survives restarts and needs no second log.
+Reason: one source of truth, no counters to drift. Cost: calls of a candidate stay in the calls table; counting reads an index on `shadow->>'version'`.
+Revisit when: reports must cover very large volumes.
+
+## D-046: Replay from feedback and counterexamples   (2026-12-15, shadow testing)
+Context: a candidate must keep what admins decided and must not loosen anything else.
+Chosen: `veto test --feedback` adds one case per learnable decision from `GET /v1/feedback` (at most 500): approved must be `allow`, denied must be `require_approval`; `this_call` decisions are skipped. `--counterexamples --baseline DIR` adds, per approved decision, variants labeled with the baseline rules' decisions: just over each `arg_max` limit (`limit + max(1% of it, 0.01)`, two decimals), 0 and -1, x1000, each `arg_equals` value replaced, each context key removed, and the call just over the limit twice in one run. Run ids carry the variant (`cx-<feedback id>-<n>-over-limit-amount`) so a failure names it. Failed or wrong-order lookups are not generated.
+Reason: baseline labels make "unchanged" the test, so only the intended change can differ. Cost: the cases use the stored redacted args, so a rule that reads a redacted key fails; a repeat is just over the limit, not the approved call itself, which may legitimately change.
+Revisit when: tools declare which call is a lookup, or feedback keeps unredacted args for replay.

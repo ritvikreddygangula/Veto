@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
-from starlette.background import BackgroundTask
+from starlette.background import BackgroundTasks
 
 from veto.api.admin import make_admin_guard
 from veto.api.body import parse_body
@@ -24,6 +24,7 @@ from veto.api.models import (
     CheckRequest,
     PublishRequest,
     ResultRequest,
+    ShadowRequest,
     approval_json,
     call_json,
     call_status_json,
@@ -31,6 +32,7 @@ from veto.api.models import (
     feedback_json,
     policies_json,
     run_json,
+    shadow_report_json,
     version_json,
     violation_json,
 )
@@ -46,6 +48,7 @@ from veto.feedback import (
     redact_args,
     redact_context,
 )
+from veto.shadow import evaluate_candidate
 from veto.state.base import CheckInput, Decided, Outcome, Store, check_pending, utc_now
 
 
@@ -105,6 +108,15 @@ def create_app(
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return JSONResponse({"status": "ok"})
 
+    async def run_shadow(
+        cand: Engine, call: Call, state: RunState, now: datetime, call_id: str
+    ) -> None:
+        """Evaluate the candidate after the answer went out. Never raises (D-044)."""
+        try:
+            await store.record_shadow(call_id, evaluate_candidate(cand, call, state, now))
+        except Exception as exc:
+            log.warning("shadow evaluation failed (%s)", type(exc).__name__)
+
     @app.post("/v1/check")
     async def check(request: Request) -> JSONResponse:
         body = await parse_body(request, CheckRequest)
@@ -115,8 +127,11 @@ def create_app(
         context = body.context
         call = Call(body.run_id, body.agent_id, body.tool, body.args, context)
         live = runtime.engine  # read once: this check decides and reports on one rule set
+        cand = runtime.candidate  # read once too: this check is shadowed by one candidate or none
+        seen: list[RunState] = []
 
         def decide(state: RunState) -> Decided:
+            seen.append(state)
             decision = live.evaluate(call, state, now)
             return Decided(decision, (perf_counter_ns() - t0) // 1000)
 
@@ -131,10 +146,12 @@ def create_app(
             "decision": record.decision,
             "policy_ids": [v.policy_id for v in record.violations],
         }
-        notify = None
+        after = BackgroundTasks()
         if notifier is not None and record.decision == "require_approval" and not replayed:
-            notify = BackgroundTask(safely(notifier), record)
-        return JSONResponse(check_json(record), background=notify)
+            after.add_task(safely(notifier), record)
+        if cand is not None and not replayed and seen:
+            after.add_task(run_shadow, cand, call, seen[0], now, record.call_id)
+        return JSONResponse(check_json(record), background=after if after.tasks else None)
 
     @app.post("/v1/calls/{call_id}/result")
     async def report_result(call_id: str, request: Request) -> Response:
@@ -278,5 +295,31 @@ def create_app(
             raise policy_error(exc) from None
         request.state.log_fields = {"policy_version": stored.version, "author": body.actor}
         return JSONResponse(version_json(stored))
+
+    @app.get("/v1/shadow", dependencies=admin)
+    async def get_shadow(version: str | None = Query(None, max_length=200)) -> JSONResponse:
+        with store_errors():
+            await runtime.sync()
+            cand = runtime.candidate
+            which = version if version is not None else (cand.policy_version if cand else None)
+            report = None if which is None else await store.shadow_report(which)
+        return JSONResponse(
+            {
+                "candidate": None if cand is None else cand.policy_version,
+                "active": runtime.engine.policy_version,
+                "report": None if report is None else shadow_report_json(report),
+            }
+        )
+
+    @app.post("/v1/shadow", dependencies=admin)
+    async def set_shadow(request: Request) -> JSONResponse:
+        body = await parse_body(request, ShadowRequest)
+        try:
+            with store_errors():
+                row = await runtime.set_candidate(body.version, body.actor)
+        except PublishError as exc:
+            raise policy_error(exc) from None
+        request.state.log_fields = {"candidate": row.version, "author": body.actor}
+        return JSONResponse({"candidate": row.version})
 
     return app

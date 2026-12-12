@@ -12,7 +12,7 @@ from veto.engine import Violation
 from veto.feedback import FeedbackRecord
 from veto.jsonsafe import ID_PATTERN
 from veto.policy import Policy, PolicyError, parse_policies
-from veto.state.base import CallRecord, PolicyVersion, RunView
+from veto.state.base import CallRecord, PolicyVersion, RunView, ShadowReport
 
 
 class CheckRequest(BaseModel):
@@ -54,6 +54,15 @@ class PublishRequest(BaseModel):
     policies: str = Field(max_length=1_048_576)
     author: str = Field(min_length=1, max_length=128)
     parent: str = Field(min_length=1, max_length=200)
+
+
+class ShadowRequest(BaseModel):
+    """Load a stored version as the shadow candidate, or clear the slot with `version: null`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: str | None = Field(max_length=200)
+    actor: str = Field(min_length=1, max_length=128)
 
 
 class ActivateRequest(BaseModel):
@@ -157,6 +166,33 @@ def version_json(pv: PolicyVersion, *, content: bool = False) -> dict[str, Any]:
     if content:
         out["content"] = pv.content
     return out
+
+
+def shadow_report_json(rep: ShadowReport) -> dict[str, Any]:
+    """The disagreement report for one candidate. Admin only: it names calls and tools."""
+    return {
+        "version": rep.version,
+        "checks": rep.checks,
+        "disagreements": rep.disagreements,
+        "by_rule": rep.by_rule,
+        "by_change": rep.by_change,
+        "first_at": rfc3339(rep.first_at) if rep.first_at else None,
+        "last_at": rfc3339(rep.last_at) if rep.last_at else None,
+        "truncated": rep.truncated,
+        "samples": [
+            {
+                "call_id": s.call_id,
+                "run_id": s.run_id,
+                "tool": s.tool,
+                "active_decision": s.active_decision,
+                "candidate_decision": s.candidate_decision,
+                "active_rules": s.active_rules,
+                "candidate_rules": s.candidate_rules,
+                "at": rfc3339(s.at),
+            }
+            for s in rep.samples
+        ],
+    }
 
 
 def call_status_json(rec: CallRecord) -> dict[str, Any]:
