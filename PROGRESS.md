@@ -586,3 +586,9 @@ Only real measurements, with the command, date and hardware.
 - Not done, by design: turning feedback into rule suggestions (feature 7); per-admin identity.
 - Your steps: push `feat/approval-feedback`, open the PR and merge it. Set `VETO_FEEDBACK_REDACT` to the argument paths that are sensitive in your tools, and run `veto feedback purge --older-than-days N` from cron if you want retention.
 
+### 2026-12-13: Plan for `feat/policy-versions`
+
+- `feat/approval-feedback` is merged (PR #16). Branched `feat/policy-versions` off main (a3620b0). Wrote `docs/superpowers/plans/2026-12-13-policy-versions.md`: 5 tasks (locked rules, text parsing and diff; stores and migration 004; the live runtime and API; `veto policies`; docs and end-to-end check).
+- Decisions proposed, waiting for your OK (D-037 to D-040 in the plan): a version id is the loader's hash and the stored content is canonical YAML; once the store has an active version it beats the files on restart (so a rollback is never silently undone); publish and rollback are optimistic (a stale parent is 409) with the CLI defaulting the parent to the active version; other servers follow by polling every 3 s instead of LISTEN/NOTIFY; empty rule sets are refused; `locked: true` is enforced for a learner publish path that no learner uses yet.
+- No code written yet. The plan and this entry are uncommitted until you approve.
+
