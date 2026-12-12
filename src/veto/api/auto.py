@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
@@ -20,6 +21,7 @@ from veto.api.models import (
 )
 from veto.auto.limits import AutoLimits
 from veto.auto.promoter import AutoPromoter
+from veto.jsonsafe import ID_PATTERN
 from veto.state.base import AutoSetting, Store, utc_now
 
 
@@ -70,6 +72,8 @@ def install_auto_routes(
     @app.put("/v1/auto/{tool}", dependencies=admin)
     async def put(tool: str, request: Request) -> JSONResponse:
         body = await parse_body(request, AutoSettingRequest)
+        if not re.fullmatch(ID_PATTERN, tool):
+            raise ApiError(400, "invalid_request", "tool: not a plain tool name")
         limits: dict[str, Any] = {}
         if body.limits or body.mode == "bounded":
             try:

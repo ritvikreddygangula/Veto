@@ -252,3 +252,11 @@ async def test_a_failing_pass_never_breaks_a_check(
     await asyncio.sleep(0.1)  # the loop has failed a few times by now
     body = {"run_id": "x", "tool": "refund", "args": {"amount": 5, "category": "damaged"}}
     assert (await rig.api.post("/v1/check", json=body)).json()["decision"] == "allow"
+
+
+@pytest.mark.parametrize("tool", ["has space", "a" * 129, "x;y"])
+async def test_a_tool_name_must_be_a_plain_id(make: Make, tool: str) -> None:
+    rig = await make()
+    resp = await _put(rig, tool, mode="suggest")
+    assert (resp.status_code, _code(resp)) == (400, "invalid_request")
+    assert (await rig.api.get("/v1/auto", headers=ADMIN)).json() == {"tools": []}
