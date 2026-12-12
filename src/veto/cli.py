@@ -14,6 +14,7 @@ import uvicorn
 from veto import approvals_cli
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
+from veto.assist import cli as assist_cli
 from veto.config import parse_duration_ms
 from veto.engine import Engine
 from veto.logging import configure_logging
@@ -91,6 +92,7 @@ def _build_parser() -> argparse.ArgumentParser:
     test.add_argument("--min-precision", type=_threshold, default=0.0)
     test.add_argument("--min-recall", type=_threshold, default=0.0)
     approvals_cli.add_parser(sub)
+    assist_cli.add_parser(sub)
     return parser
 
 
@@ -253,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
+    if args.command == "rules":
+        return assist_cli.run_rules(args)
     if args.command == "approvals":
         return approvals_cli.run_approvals(args)
     if args.command == "validate":
