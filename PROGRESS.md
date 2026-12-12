@@ -556,3 +556,11 @@ Only real measurements, with the command, date and hardware.
 - Limits you should know: the email suggestion (`has(call.args.bcc)`, fixes 8 of 14) fits the traces more than the intent, and the output says to check it; stored calls replay with every allowed call as succeeded (D-030); no model was called for real, the `--llm` path is tested against a mocked endpoint only.
 - Not done, by design: the model does not write free-form CEL (D-033); the doctor does not fix dead, overruled or always-approved rules (D-031).
 - Your steps: push `feat/rule-assistant`, open the PR and merge it. To try it: `uv run veto rules doctor --policies testdata/fixtures/doctor/planted.yaml`, then `uv run veto test --policies testdata/fixtures/pre_gap_fix --suggest`, then `uv run veto rules draft "only email addresses at our domain" --set domain=example.com`. For `--llm`, set the three `VETO_ASSIST_LLM_*` variables to your own endpoint.
+
+### 2026-12-12: Plan for `feat/approval-feedback`
+
+- `feat/rule-assistant` is merged (PR #15). Branched `feat/approval-feedback` off main (e18d172), the roadmap's name for feature 3. Wrote `docs/superpowers/plans/2026-12-12-approval-feedback.md`: 5 tasks (feedback module, stores and migration 003, API intent and `GET /v1/feedback`, CLI, docs and end-to-end check).
+- Decisions proposed, waiting for your OK (D-034 to D-036 in the plan): `scope` is mandatory and `category` needs conditions the call itself meets; feedback is its own table written in the same transaction as the decision, with redacted args; redaction by dotted paths in `VETO_FEEDBACK_REDACT`, retention by a `veto feedback purge` command you run from cron.
+- Breaking on purpose: approve and deny need `scope` (and `--scope` on the CLI). The SDK does not call them, so nothing to publish.
+- No code written yet. The plan and this entry are uncommitted until you approve.
+
