@@ -15,6 +15,7 @@ dependencies = [
     "python-ulid",
     "psycopg[binary]",
     "psycopg-pool",
+    "httpx",
 ]
 
 [project.scripts]
