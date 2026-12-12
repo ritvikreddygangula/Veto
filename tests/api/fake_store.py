@@ -139,6 +139,13 @@ class FakeStore:
     async def get_shadow_candidate(self) -> Any:
         return None
 
+    async def shadow_report(self, version: str, limit: int = 50) -> Any:
+        from veto.state.shadow_report import build_report
+
+        return build_report(
+            version, checks=0, disagreements=0, first_at=None, last_at=None, rows=[]
+        )
+
     async def record_shadow(self, call_id: str, result: Any) -> None:
         rec = self._calls.get(call_id)
         if rec is None:

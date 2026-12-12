@@ -12,6 +12,7 @@ from typing import Any
 from ulid import ULID
 
 from veto.feedback import FeedbackEntry, FeedbackRecord
+from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
     CallRecord,
@@ -23,6 +24,7 @@ from veto.state.base import (
     PolicyVersion,
     RunView,
     ShadowCandidate,
+    ShadowReport,
     ShadowResult,
     check_pending,
     check_reportable,
@@ -31,6 +33,7 @@ from veto.state.base import (
     status_for,
     utc_now,
 )
+from veto.state.shadow_report import build_report
 
 
 @dataclass(slots=True)
@@ -241,6 +244,29 @@ class MemoryStore:
 
     async def get_shadow_candidate(self) -> ShadowCandidate | None:
         return self._shadow_sets[-1] if self._shadow_sets else None
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        shadowed = [
+            r
+            for run in self._runs.values()
+            for r in run.records
+            if r.shadow is not None and r.shadow.version == version
+        ]
+        differing = sorted(
+            (r for r in shadowed if r.shadow is not None and r.shadow.decision != r.decision),
+            key=lambda r: (r.created_at, r.call_id),
+            reverse=True,
+        )
+        times = [r.created_at for r in shadowed]
+        return build_report(
+            version,
+            checks=len(shadowed),
+            disagreements=len(differing),
+            first_at=min(times, default=None),
+            last_at=max(times, default=None),
+            rows=differing[: shadow.SCAN_CAP],
+            limit=limit,
+        )
 
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
         run_id = self._call_run.get(call_id)

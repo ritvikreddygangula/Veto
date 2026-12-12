@@ -961,3 +961,55 @@ async def test_a_shadow_result_does_not_change_the_stored_decision(
         held.status,
         held.violations,
     )
+
+
+# --- the shadow report (D-045) ---
+
+
+def _shadowed(version: str, decision: str, rules: tuple[str, ...] = ()) -> ShadowResult:
+    return ShadowResult(version, decision, [Violation(r, "block", "m", False) for r in rules])
+
+
+async def _seed_shadows(store: Any) -> tuple[str, str]:
+    """Four calls shadowed by cand A (two disagree), one by cand B, one not shadowed."""
+    a, b = "sha256:aaaaaaaaaaaa", "sha256:bbbbbbbbbbbb"
+    plan = [
+        ("c1", "allow", _shadowed(a, "allow")),
+        ("c2", "allow", _shadowed(a, "block", ("hard",))),
+        ("c3", "require_approval", _shadowed(a, "allow")),
+        ("c4", "allow", _shadowed(a, "allow")),
+        ("c5", "allow", _shadowed(b, "block", ("hard",))),
+        ("c6", "allow", None),
+    ]
+    for run, decision, shadow in plan:
+        rec, _ = await store.check(_inp(run_id=run), lambda _s, d=decision: _decided(d))
+        if shadow is not None:
+            await store.record_shadow(rec.call_id, shadow)
+    return a, b
+
+
+async def test_the_report_counts_one_candidate_and_ignores_the_rest(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store(clock=FakeClock())
+    a, b = await _seed_shadows(store)
+    rep = await store.shadow_report(a)
+    assert (rep.checks, rep.disagreements) == (4, 2)
+    assert rep.by_change == {"allow -> block": 1, "require_approval -> allow": 1}
+    assert rep.by_rule == {"hard": 1, "p1": 1}
+    assert [s.run_id for s in rep.samples] == ["c3", "c2"]
+    assert rep.first_at is not None and rep.last_at is not None and rep.first_at < rep.last_at
+    other = await store.shadow_report(b)
+    assert (other.checks, other.disagreements) == (1, 1)
+    assert (await store.shadow_report("sha256:cccccccccccc")).checks == 0
+
+
+async def test_the_report_marks_a_cut_off_scan(
+    make_store: StoreFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = await make_store(clock=FakeClock())
+    a, _ = await _seed_shadows(store)
+    monkeypatch.setattr("veto.state.shadow_report.SCAN_CAP", 1)
+    rep = await store.shadow_report(a)
+    assert rep.disagreements == 2 and rep.truncated is True
+    assert [s.run_id for s in rep.samples] == ["c3"]

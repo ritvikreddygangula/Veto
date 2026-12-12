@@ -6,6 +6,7 @@ from datetime import datetime
 
 from veto.engine import Call, Engine, RunState
 from veto.state.base import ShadowResult
+from veto.state.shadow_report import SCAN_CAP, build_report
 
 
 def evaluate_candidate(
@@ -14,3 +15,6 @@ def evaluate_candidate(
     """What the candidate decides for a call, on the run state and time the active rules saw."""
     decision = candidate.evaluate(call, state, now)
     return ShadowResult(candidate.policy_version, decision.decision, list(decision.violations))
+
+
+__all__ = ["SCAN_CAP", "build_report", "evaluate_candidate"]

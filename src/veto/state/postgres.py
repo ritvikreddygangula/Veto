@@ -16,6 +16,7 @@ from ulid import ULID
 
 from veto.engine import Violation
 from veto.feedback import Conditions, FeedbackEntry, FeedbackRecord
+from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
     CallRecord,
@@ -27,6 +28,7 @@ from veto.state.base import (
     PolicyVersion,
     RunView,
     ShadowCandidate,
+    ShadowReport,
     ShadowResult,
     check_pending,
     check_reportable,
@@ -35,6 +37,7 @@ from veto.state.base import (
     utc_now,
 )
 from veto.state.migrate import migrate
+from veto.state.shadow_report import build_report
 
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
@@ -379,6 +382,33 @@ class PostgresStore:
             )
             row = await cur.fetchone()
         return None if row is None else ShadowCandidate(row[0], row[1], _utc(row[2]))
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        differs = "shadow->>'version' = %s AND shadow->>'decision' <> decision"
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT count(*), min(created_at), max(created_at) FROM calls"
+                " WHERE shadow->>'version' = %s",
+                (version,),
+            )
+            checks, first_at, last_at = await _one(cur)
+            cur = await conn.execute(f"SELECT count(*) FROM calls WHERE {differs}", (version,))
+            (disagreements,) = await _one(cur)
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE {differs}"
+                " ORDER BY created_at DESC, call_id DESC LIMIT %s",
+                (version, shadow.SCAN_CAP),
+            )
+            rows = [_record(row) for row in await cur.fetchall()]
+        return build_report(
+            version,
+            checks=checks,
+            disagreements=disagreements,
+            first_at=None if first_at is None else _utc(first_at),
+            last_at=None if last_at is None else _utc(last_at),
+            rows=rows,
+            limit=limit,
+        )
 
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
         raw = {

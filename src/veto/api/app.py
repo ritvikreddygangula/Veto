@@ -32,6 +32,7 @@ from veto.api.models import (
     feedback_json,
     policies_json,
     run_json,
+    shadow_report_json,
     version_json,
     violation_json,
 )
@@ -296,14 +297,17 @@ def create_app(
         return JSONResponse(version_json(stored))
 
     @app.get("/v1/shadow", dependencies=admin)
-    async def get_shadow() -> JSONResponse:
+    async def get_shadow(version: str | None = Query(None, max_length=200)) -> JSONResponse:
         with store_errors():
             await runtime.sync()
-        cand = runtime.candidate
+            cand = runtime.candidate
+            which = version if version is not None else (cand.policy_version if cand else None)
+            report = None if which is None else await store.shadow_report(which)
         return JSONResponse(
             {
                 "candidate": None if cand is None else cand.policy_version,
                 "active": runtime.engine.policy_version,
+                "report": None if report is None else shadow_report_json(report),
             }
         )
 

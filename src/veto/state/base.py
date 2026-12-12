@@ -55,6 +55,36 @@ class ShadowResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowSample:
+    """One call where the candidate and the active rules decided differently."""
+
+    call_id: str
+    run_id: str
+    tool: str
+    active_decision: str
+    candidate_decision: str
+    active_rules: list[str]
+    candidate_rules: list[str]
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowReport:
+    """What one candidate version decided differently (D-045). `by_rule` and `by_change` are
+    counted over the disagreements that were read; `truncated` says more existed."""
+
+    version: str
+    checks: int
+    disagreements: int
+    by_rule: dict[str, int]
+    by_change: dict[str, int]
+    first_at: datetime | None
+    last_at: datetime | None
+    samples: list[ShadowSample]
+    truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class CallRecord:
     call_id: str
     run_id: str
@@ -210,6 +240,10 @@ class Store(Protocol):
     async def record_shadow(self, call_id: str, result: ShadowResult) -> None:
         """Keep what the candidate decided for a call. The first result wins; the call's own
         decision is untouched. NotFoundError for an unknown call."""
+        ...
+
+    async def shadow_report(self, version: str, limit: int = 50) -> ShadowReport:
+        """What candidate `version` decided differently, from the calls it was run on."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...
