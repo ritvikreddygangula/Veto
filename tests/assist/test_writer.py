@@ -112,3 +112,17 @@ def test_the_file_mode_is_kept(tmp_path: Path) -> None:
     path.chmod(0o640)
     append_rule(path, _policy())
     assert path.stat().st_mode & 0o777 == 0o640
+
+
+def test_a_symlinked_policy_file_stays_a_symlink_and_the_target_gets_the_rule(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    target = real / "rules.yaml"
+    target.write_text(BASE)
+    link = tmp_path / "link.yaml"
+    link.symlink_to(target)
+    append_rule(link, _policy())
+    assert link.is_symlink()
+    assert [p.id for p in load_policies(target).policies] == ["first", "second"]

@@ -38,6 +38,7 @@ def append_rule(path: Path, policy: Policy) -> None:
     """
     if not path.is_file():
         raise WriteError(f"{path} is not a file")
+    path = path.resolve()  # a symlink stays a symlink: the file it points to gets the rule
     try:
         original = path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:

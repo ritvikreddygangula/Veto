@@ -133,7 +133,8 @@ def test_an_uppercase_domain_is_lowered_not_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    "limit", ["nan", "inf", "-1", "1e400", "abc", "1_000", "", "1e5", "0x10", "5 || true"]
+    "limit",
+    ["nan", "inf", "-1", "1e400", "abc", "1_000", "", "1e5", "0x10", "5 || true", "\u0665", "5\n"],
 )
 def test_a_bad_limit_is_refused(limit: str) -> None:
     with pytest.raises(DraftError, match="limit"):

@@ -17,12 +17,12 @@ from veto.policy import Policy
 from veto.replay.traces import TraceLine
 
 _DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
-_NUMBER = re.compile(r"\d+(\.\d+)?")
+_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
 _FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _ID = re.compile(ID_PATTERN)
 MAX_DOMAIN = 253
 MAX_LIMIT = 1e9
-_NUMBERS_IN_TEXT = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w])")
+_NUMBERS_IN_TEXT = re.compile(r"(?<![\w.])[0-9]+(?:\.[0-9]+)?(?![\w])")
 
 
 class DraftError(Exception):
