@@ -19,7 +19,10 @@ from veto.feedback import Conditions, FeedbackEntry, FeedbackRecord
 from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
+    AutoActivation,
+    AutoSetting,
     CallRecord,
+    CallStats,
     CheckInput,
     ConflictError,
     Decide,
@@ -405,6 +408,128 @@ class PostgresStore:
             raise ConflictError(f"suggestion is already {current.status}")
         return current
 
+    async def set_auto_setting(self, s: AutoSetting) -> AutoSetting:
+        now = self._clock()
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO auto_settings (tool, mode, limits, updated_by, updated_at)"
+                " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (tool) DO UPDATE SET"
+                " mode = EXCLUDED.mode, limits = EXCLUDED.limits,"
+                " updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+                (s.tool, s.mode, Jsonb(s.limits), s.updated_by, now),
+            )
+        stored = await self.get_auto_setting(s.tool)
+        assert stored is not None
+        return stored
+
+    async def get_auto_setting(self, tool: str) -> AutoSetting | None:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT tool, mode, limits, updated_by, updated_at FROM auto_settings"
+                " WHERE tool = %s",
+                (tool,),
+            )
+            row = await cur.fetchone()
+        return None if row is None else _auto_setting(row)
+
+    async def list_auto_settings(self) -> list[AutoSetting]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT tool, mode, limits, updated_by, updated_at FROM auto_settings ORDER BY tool"
+            )
+            return [_auto_setting(row) for row in await cur.fetchall()]
+
+    async def add_auto_activation(self, a: AutoActivation) -> AutoActivation:
+        aid = str(ULID())
+        async with self._pool.connection() as conn:
+            try:
+                await conn.execute(
+                    f"INSERT INTO auto_activations ({_ACTIVATION_COLUMNS})"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'watching',"
+                    " NULL, NULL, '{}')",
+                    (
+                        aid, a.tool, a.suggestion_id, a.version, a.previous, Jsonb(a.diff),
+                        Jsonb(a.evidence), Jsonb(a.gates), Jsonb(a.authority), a.activated_at,
+                        a.watch_until,
+                    ),
+                )  # fmt: skip
+            except psycopg.errors.UniqueViolation:
+                raise ConflictError("this version already has an automatic activation") from None
+        return await self.get_auto_activation(aid)
+
+    async def get_auto_activation(self, activation_id: str) -> AutoActivation:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_ACTIVATION_COLUMNS} FROM auto_activations WHERE id = %s",
+                (activation_id,),
+            )
+            row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"activation {activation_id} not found")
+        return _auto_activation(row)
+
+    async def list_auto_activations(
+        self, tool: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[AutoActivation]:
+        where, params = [], []
+        if tool is not None:
+            where.append("tool = %s")
+            params.append(tool)
+        if status is not None:
+            where.append("status = %s")
+            params.append(status)
+        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_ACTIVATION_COLUMNS} FROM auto_activations {clause}"
+                " ORDER BY activated_at DESC, id DESC LIMIT %s",
+                (*params, limit),
+            )
+            return [_auto_activation(row) for row in await cur.fetchall()]
+
+    async def close_auto_activation(
+        self,
+        activation_id: str,
+        status: Literal["confirmed", "rolled_back", "superseded"],
+        reason: str,
+        outcome: dict[str, Any],
+        at: datetime,
+    ) -> AutoActivation:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE auto_activations SET status = %s, closed_at = %s, close_reason = %s,"
+                " outcome = %s WHERE id = %s AND status = 'watching' RETURNING id",
+                (status, at, reason, Jsonb(outcome), activation_id),
+            )
+            won = await cur.fetchone()
+        current = await self.get_auto_activation(activation_id)  # NotFoundError if unknown
+        if won is None:
+            raise ConflictError(f"activation is already {current.status}")
+        return current
+
+    async def call_stats(
+        self, tool: str, start: datetime, end: datetime, version: str | None = None
+    ) -> CallStats:
+        extra = "" if version is None else " AND policy_version = %s"
+        params: tuple[Any, ...] = (tool, start, end) + (() if version is None else (version,))
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT decision, count(*),"
+                " count(*) FILTER (WHERE status IN ('succeeded', 'failed')),"
+                " count(*) FILTER (WHERE status = 'failed') FROM calls"
+                f" WHERE tool = %s AND created_at >= %s AND created_at < %s{extra}"
+                " GROUP BY decision",
+                params,
+            )
+            rows = await cur.fetchall()
+        by_decision = {r[0]: int(r[1]) for r in rows}
+        return CallStats(
+            sum(by_decision.values()),
+            by_decision,
+            sum(int(r[2]) for r in rows),
+            sum(int(r[3]) for r in rows),
+        )
+
     async def get_active_policy(self) -> PolicyVersion | None:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
@@ -606,6 +731,36 @@ def _suggestion(row: Sequence[Any]) -> Suggestion:
         decided_at=None if row[15] is None else _utc(row[15]),
         decision_reason=row[16],
         accepted_version=row[17],
+    )
+
+
+_ACTIVATION_COLUMNS = (
+    "id, tool, suggestion_id, version, previous, diff, evidence, gates, authority,"
+    " activated_at, watch_until, status, closed_at, close_reason, outcome"
+)
+
+
+def _auto_setting(row: Sequence[Any]) -> AutoSetting:
+    return AutoSetting(row[0], row[1], row[2], row[3], _utc(row[4]))
+
+
+def _auto_activation(row: Sequence[Any]) -> AutoActivation:
+    return AutoActivation(
+        id=row[0],
+        tool=row[1],
+        suggestion_id=row[2],
+        version=row[3],
+        previous=row[4],
+        diff=row[5],
+        evidence=row[6],
+        gates=row[7],
+        authority=row[8],
+        activated_at=_utc(row[9]),
+        watch_until=_utc(row[10]),
+        status=row[11],
+        closed_at=None if row[12] is None else _utc(row[12]),
+        close_reason=row[13],
+        outcome=row[14],
     )
 
 

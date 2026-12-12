@@ -15,7 +15,10 @@ from veto.feedback import FeedbackEntry, FeedbackRecord
 from veto.state import shadow_report as shadow
 from veto.state.base import (
     Activation,
+    AutoActivation,
+    AutoSetting,
     CallRecord,
+    CallStats,
     CheckInput,
     ConflictError,
     Decide,
@@ -69,6 +72,8 @@ class MemoryStore:
         self._policy_lock = asyncio.Lock()
         self._shadow_sets: list[ShadowCandidate] = []
         self._suggestions: dict[str, Suggestion] = {}
+        self._auto_settings: dict[str, AutoSetting] = {}
+        self._auto_activations: dict[str, AutoActivation] = {}
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -274,6 +279,89 @@ class MemoryStore:
             )
             self._suggestions[suggestion_id] = decided
             return decided
+
+    async def set_auto_setting(self, s: AutoSetting) -> AutoSetting:
+        stored = replace(s, limits=copy.deepcopy(s.limits), updated_at=self._clock())
+        self._auto_settings[s.tool] = stored
+        return stored
+
+    async def get_auto_setting(self, tool: str) -> AutoSetting | None:
+        return self._auto_settings.get(tool)
+
+    async def list_auto_settings(self) -> list[AutoSetting]:
+        return [self._auto_settings[t] for t in sorted(self._auto_settings)]
+
+    async def add_auto_activation(self, a: AutoActivation) -> AutoActivation:
+        if any(o.version == a.version for o in self._auto_activations.values()):
+            raise ConflictError("this version already has an automatic activation")
+        stored = replace(
+            a,
+            id=str(ULID()),
+            status="watching",
+            diff=copy.deepcopy(a.diff),
+            evidence=copy.deepcopy(a.evidence),
+            gates=copy.deepcopy(a.gates),
+            authority=copy.deepcopy(a.authority),
+            outcome={},
+        )
+        self._auto_activations[stored.id] = stored
+        return stored
+
+    async def get_auto_activation(self, activation_id: str) -> AutoActivation:
+        found = self._auto_activations.get(activation_id)
+        if found is None:
+            raise NotFoundError(f"activation {activation_id} not found")
+        return found
+
+    async def list_auto_activations(
+        self, tool: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[AutoActivation]:
+        rows = [
+            a
+            for a in self._auto_activations.values()
+            if (tool is None or a.tool == tool) and (status is None or a.status == status)
+        ]
+        rows.sort(key=lambda a: (a.activated_at, a.id), reverse=True)
+        return rows[:limit]
+
+    async def close_auto_activation(
+        self,
+        activation_id: str,
+        status: Literal["confirmed", "rolled_back", "superseded"],
+        reason: str,
+        outcome: dict[str, Any],
+        at: datetime,
+    ) -> AutoActivation:
+        async with self._policy_lock:
+            current = await self.get_auto_activation(activation_id)
+            if current.status != "watching":
+                raise ConflictError(f"activation is already {current.status}")
+            closed = replace(
+                current,
+                status=status,
+                closed_at=at,
+                close_reason=reason,
+                outcome=copy.deepcopy(outcome),
+            )
+            self._auto_activations[activation_id] = closed
+            return closed
+
+    async def call_stats(
+        self, tool: str, start: datetime, end: datetime, version: str | None = None
+    ) -> CallStats:
+        by_decision: dict[str, int] = {}
+        reported = failed = 0
+        for run in self._runs.values():
+            for rec in run.records:
+                if rec.tool != tool or not (start <= rec.created_at < end):
+                    continue
+                if version is not None and rec.policy_version != version:
+                    continue
+                by_decision[rec.decision] = by_decision.get(rec.decision, 0) + 1
+                if rec.status in ("succeeded", "failed"):
+                    reported += 1
+                    failed += rec.status == "failed"
+        return CallStats(sum(by_decision.values()), by_decision, reported, failed)
 
     async def get_active_policy(self) -> PolicyVersion | None:
         active = self._active_id()

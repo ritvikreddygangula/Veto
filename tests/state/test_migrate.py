@@ -21,6 +21,7 @@ def test_migrations_ship_in_package() -> None:
     assert "005_trusted_context.sql" in names
     assert "006_shadow.sql" in names
     assert "007_suggestions.sql" in names
+    assert "008_auto.sql" in names
 
 
 async def _connect() -> psycopg.AsyncConnection:
@@ -33,7 +34,8 @@ async def empty_db() -> AsyncIterator[None]:
     async with await _connect() as conn:
         await conn.execute(
             "DROP TABLE IF EXISTS calls, runs, feedback, policy_activations,"
-            " shadow_candidates, suggestions, policy_versions, schema_migrations"
+            " shadow_candidates, suggestions, auto_settings, auto_activations,"
+            " policy_versions, schema_migrations"
         )
     yield
 
@@ -49,6 +51,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
             "005_trusted_context.sql",
             "006_shadow.sql",
             "007_suggestions.sql",
+            "008_auto.sql",
         ]
         assert await migrate(conn) == []
         rows = await (await conn.execute("SELECT filename FROM schema_migrations")).fetchall()
@@ -60,6 +63,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
         ("005_trusted_context.sql",),
         ("006_shadow.sql",),
         ("007_suggestions.sql",),
+        ("008_auto.sql",),
     ]
 
 
@@ -112,6 +116,7 @@ async def test_concurrent_migrate_is_safe(empty_db: None) -> None:
             "005_trusted_context.sql",
             "006_shadow.sql",
             "007_suggestions.sql",
+            "008_auto.sql",
         ],
     ]
 
