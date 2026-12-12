@@ -15,6 +15,7 @@ class Policy:
     message: str
     on_error: OnError
     source: str
+    locked: bool = False  # a learner may never change or remove it (D-037)
 
 
 @dataclass(frozen=True, slots=True)
