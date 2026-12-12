@@ -76,7 +76,7 @@ async def _replay_into(
         def decide(state: RunState, call: Call = call, now: datetime = now) -> Decided:
             return Decided(engine.evaluate(call, state, now), 0)
 
-        inp = CheckInput(trace.run_id, "", trace.tool, trace.args, None)
+        inp = CheckInput(trace.run_id, "", trace.tool, trace.args, None, trace.context)
         record, _ = await store.check(inp, decide)
         if record.decision == "allow":
             await store.report_result(record.call_id, "succeeded", trace.result)

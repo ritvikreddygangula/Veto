@@ -6,7 +6,7 @@ import copy
 import math
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
@@ -138,11 +138,27 @@ def _drop(node: Any, parts: Sequence[str]) -> None:
             _drop(node[parts[0]], parts[1:])
 
 
+_CONTEXT_PREFIX = "context."
+
+
 def redact_args(args: dict[str, Any], paths: Sequence[str]) -> dict[str, Any]:
-    """A copy of args without the keys at these dotted paths (through lists, every element)."""
+    """A copy of args without the keys at these dotted paths (through lists, every element).
+
+    Paths that start with `context.` name the trusted context, not the args (D-042).
+    """
     out = copy.deepcopy(args)
     for path in paths:
-        _drop(out, path.split("."))
+        if not path.startswith(_CONTEXT_PREFIX):
+            _drop(out, path.split("."))
+    return out
+
+
+def redact_context(context: dict[str, Any], paths: Sequence[str]) -> dict[str, Any]:
+    """A copy of the trusted context without the keys at the `context.` paths."""
+    out = copy.deepcopy(context)
+    for path in paths:
+        if path.startswith(_CONTEXT_PREFIX):
+            _drop(out, path[len(_CONTEXT_PREFIX) :].split("."))
     return out
 
 
@@ -162,6 +178,7 @@ class FeedbackEntry:
     reason: str
     scope: Scope
     conditions: Conditions
+    context: dict[str, Any] = field(default_factory=dict)
 
     @property
     def learnable(self) -> bool:

@@ -36,7 +36,8 @@ from veto.state.migrate import migrate
 
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
-    " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at"
+    " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at,"
+    " context"
 )
 
 
@@ -149,6 +150,7 @@ class PostgresStore:
                 seq=(calls[-1].seq if calls else 0) + 1,
                 tool=inp.tool,
                 args=copy.deepcopy(inp.args),
+                context=copy.deepcopy(inp.context),
                 decision=decision.decision,
                 violations=list(decision.violations),
                 policy_version=decision.policy_version,
@@ -162,7 +164,7 @@ class PostgresStore:
             await conn.execute(
                 f"INSERT INTO calls ({_CALL_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " NULL, NULL, NULL)",
+                " NULL, NULL, NULL, %s)",
                 (
                     record.call_id,
                     record.run_id,
@@ -178,6 +180,7 @@ class PostgresStore:
                     record.latency_us,
                     record.created_at,
                     None,
+                    Jsonb(record.context),
                 ),
             )
             return record, False
@@ -230,7 +233,7 @@ class PostgresStore:
                 # Same transaction: if this insert fails, the status change rolls back too.
                 await conn.execute(
                     f"INSERT INTO feedback ({_FEEDBACK_COLUMNS}) VALUES (%s, %s, %s, %s, %s,"
-                    " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         str(ULID()),
                         feedback.call_id,
@@ -247,6 +250,7 @@ class PostgresStore:
                         Jsonb(feedback.conditions.to_json()),
                         feedback.learnable,
                         now,
+                        Jsonb(feedback.context),
                     ),
                 )
             return record
@@ -431,13 +435,13 @@ def _policy_version(row: Sequence[Any]) -> PolicyVersion:
 
 _FEEDBACK_COLUMNS = (
     "feedback_id, call_id, run_id, agent_id, tool, args, policy_version, violations, outcome,"
-    " reviewer, reason, scope, conditions, learnable, created_at"
+    " reviewer, reason, scope, conditions, learnable, created_at, context"
 )
 
 
 def _feedback(row: Sequence[Any]) -> FeedbackRecord:
     (fid, call_id, run_id, agent_id, tool, args, version, violations, outcome) = row[:9]
-    reviewer, reason, scope, conditions, _learnable, created_at = row[9:]
+    reviewer, reason, scope, conditions, _learnable, created_at, context = row[9:]
     entry = FeedbackEntry(
         call_id=call_id,
         run_id=run_id,
@@ -455,6 +459,7 @@ def _feedback(row: Sequence[Any]) -> FeedbackRecord:
             conditions.get("arg_equals", {}),
             conditions.get("agent_id"),
         ),
+        context=context,
     )
     return FeedbackRecord(fid, _utc(created_at), entry)
 
@@ -478,6 +483,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         reviewer,
         review_reason,
         reviewed_at,
+        context,
     ) = row
     return CallRecord(
         call_id=call_id,
@@ -497,4 +503,5 @@ def _record(row: Sequence[Any]) -> CallRecord:
         reviewer=reviewer,
         review_reason=review_reason,
         reviewed_at=None if reviewed_at is None else _utc(reviewed_at),
+        context=context,
     )

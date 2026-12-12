@@ -58,4 +58,6 @@ async def test_check_does_not_copy_history_per_call() -> None:
         await store.check(_inp(args={"i": i, "blob": list(range(20))}), _allow)
     with mock.patch.object(copy, "deepcopy", wraps=copy.deepcopy) as spy:
         await store.check(_inp(args={"i": 999}), _allow)
-    assert spy.call_count <= 4
+    # A fixed handful for the new record (args, context, the returned copy), never one per
+    # stored record: 50 records are already stored.
+    assert spy.call_count <= 6
