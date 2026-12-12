@@ -134,6 +134,9 @@ async def test_get_run_shape_matches_spec(client: httpx.AsyncClient) -> None:
         "created_at",
         "reported_at",
         "latency_us",
+        "reviewer",
+        "review_reason",
+        "reviewed_at",
     }
     done, second = run["calls"]
     assert set(done) == keys and set(second) == keys

@@ -66,6 +66,7 @@ class Veto:
         self.agent_id = agent_id
         self.fail_mode: FailMode = fail_mode
         self._sleep: Callable[[float], None] = time.sleep
+        self._now: Callable[[], float] = time.monotonic
         self._http = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
 
     def start_run(self) -> Run:
@@ -91,9 +92,15 @@ class Veto:
         self.close()
 
     def _post(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        return self._send("POST", path, body)
+
+    def _get(self, path: str) -> httpx.Response:
+        return self._send("GET", path, None)
+
+    def _send(self, method: str, path: str, body: dict[str, Any] | None) -> httpx.Response:
         for attempt in range(len(BACKOFF) + 1):
             try:
-                resp = self._http.post(path, json=body)
+                resp = self._http.request(method, path, json=body)
                 break
             except RETRYABLE as exc:
                 if attempt == len(BACKOFF):
@@ -141,18 +148,61 @@ class Run:
         body = {"status": status, "result": result}
         self.veto._post(f"/v1/calls/{call_id}/result", body)
 
+    def wait_for_approval(
+        self, call_id: str, timeout: float = 30.0, poll_interval: float = 0.5
+    ) -> Literal["approved", "denied", "pending"]:
+        """Wait until a person approves or denies a held call, or `timeout` seconds pass.
+
+        Returns "pending" on timeout. Errors reaching Veto are raised, never read as an
+        approval. A timeout of 0 asks once.
+        """
+        return self._wait(call_id, timeout, poll_interval)[0]
+
+    def _wait(
+        self, call_id: str, timeout: float, poll_interval: float
+    ) -> tuple[Literal["approved", "denied", "pending"], str]:
+        """wait_for_approval, plus the reviewer's reason (empty until decided)."""
+        deadline = self.veto._now() + timeout
+        while True:
+            status, reason = _parse_status(self.veto._get(f"/v1/calls/{call_id}"))
+            if status == "approved":
+                return "approved", reason
+            if status == "denied":
+                return "denied", reason
+            remaining = deadline - self.veto._now()
+            if remaining <= 0:
+                return "pending", ""
+            self.veto._sleep(min(poll_interval, remaining))
+
     @overload
     def guard[**P, R](self, fn: Callable[P, R], /) -> Callable[P, R]: ...
     @overload
-    def guard(self, /, *, tool: str | None = None) -> GuardDecorator: ...
     def guard(
-        self, fn: Callable[..., Any] | None = None, /, *, tool: str | None = None
+        self,
+        /,
+        *,
+        tool: str | None = None,
+        wait_for_approval: float | None = None,
+        on_pending: Callable[[str, str], None] | None = None,
+    ) -> GuardDecorator: ...
+    def guard(
+        self,
+        fn: Callable[..., Any] | None = None,
+        /,
+        *,
+        tool: str | None = None,
+        wait_for_approval: float | None = None,
+        on_pending: Callable[[str, str], None] | None = None,
     ) -> Callable[..., Any] | GuardDecorator:
         """Wrap a tool so every call is checked first and reported after.
 
         Use as `@run.guard` (the tool name is the function name) or `@run.guard(tool="x")`.
+
+        With `wait_for_approval=30`, a call Veto holds for a person waits up to 30 seconds:
+        the tool runs if approved, raises VetoBlocked if denied, and raises ApprovalRequired
+        on timeout. `on_pending(call_id, tool)` is called once when the wait starts.
         """
-        decorate = make_guard(self, tool)
+        decorate = make_guard(self, tool, wait_for_approval, on_pending)
         return decorate if fn is None else decorate(fn)
 
 
@@ -165,6 +215,20 @@ def _request_error(resp: httpx.Response) -> VetoRequestError:
     except (ValueError, KeyError, TypeError):
         pass
     return VetoRequestError(resp.status_code, code, message)
+
+
+def _parse_status(resp: httpx.Response) -> tuple[str, str]:
+    """(status, reason) of a held call. Anything but pending, approved or denied is refused."""
+    try:
+        data = resp.json()
+        status = _typed(data["status"], str)
+        reason = data.get("reason")
+        reason = "" if reason is None else _typed(reason, str)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise VetoUnavailable(f"unexpected response from Veto: {exc!r}") from None
+    if status not in ("pending_approval", "approved", "denied"):
+        raise VetoUnavailable(f"unexpected response from Veto: call status {status!r}")
+    return status, reason
 
 
 def _parse_decision(resp: httpx.Response) -> Decision:

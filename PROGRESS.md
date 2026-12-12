@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** Part 9 (product page) done on `feat/demo-ui`, with a dark theme, moved from GitHub Pages to Cloudflare at https://veto.ritvikreddy.dev. Waiting for your Cloudflare setup (checklist item 6), push and merge. It is the last Part in the plan.
-- **Current branch:** `feat/demo-ui`.
-- **Next step:** after you merge, check https://veto.ritvikreddy.dev loads. Then the build plan is finished. Ideas for later are in the spec's backlog.
-- **Blocked on:** the two Cloudflare secrets in the repo, before merging, so the first deploy succeeds.
+- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 1 of 8, `feat/approvals`, built and checked, waiting for you to push and merge. The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
+- **Current branch:** `feat/approvals` (not pushed).
+- **Next step:** after you merge, approve the publish-sdk run (veto-guard 0.3.0). Then feature 2, `feat/rule-assistant`: write its plan with superpowers:writing-plans and wait for your OK.
+- **Blocked on:** nothing for approvals. The Cloudflare secrets (item 6) for the product page.
 
 ## Release checklist (yours)
 
@@ -497,3 +497,34 @@ Only real measurements, with the command, date and hardware.
 - Rule added: every branch and session appends here.
 - Also this session (merged before this branch): `for_model()` in the SDK, `make chat`, publish-on-merge for the SDK, and a shorter README. Commits no longer carry a Claude co-author line (set in `~/.claude/settings.json`).
 - Next step: the detailed plan for `feat/approvals`.
+
+### 2026-12-12: Plan for `feat/approvals`
+
+- Branched `feat/approvals` off main (66d3a5f). Wrote the detailed TDD plan: `docs/superpowers/plans/2026-12-12-approvals.md` (8 tasks: migration, stores, admin auth, endpoints, SDK resume, webhook, CLI, demo and docs).
+- Decisions proposed in the plan, waiting for your OK: one shared admin token with a self-declared reviewer (D-027), a token-free agent status route `GET /v1/calls/{id}` (D-028), an approved call keeps its original `decision` and only its `status` changes (D-029).
+- No code written yet. Plan is uncommitted until you approve it.
+- Seen on the way: `CLAUDE.md` is listed in this file but does not exist in the repo, and `future_plans.md` is still untracked (the roadmap links to it).
+
+### 2026-12-12: Approvals that resolve (`feat/approvals`)
+
+- Built, in plan order (`docs/superpowers/plans/2026-12-12-approvals.md`):
+  - migration 002: `approved` and `denied` statuses, `reviewer`, `review_reason`, `reviewed_at`, and a partial index on held calls
+  - `Store.decide_approval`, `list_pending`, `get_call` in the memory and Postgres stores, with one contract suite on both; shared rules in `check_pending` and `check_reportable`
+  - `VETO_ADMIN_TOKEN` bearer auth: 503 if unset, 401 if wrong, constant-time compare
+  - `GET /v1/approvals`, `POST /v1/calls/{id}/approve|deny`, and a token-free `GET /v1/calls/{id}` status route for agents
+  - SDK 0.3.0: `Run.wait_for_approval`, `@run.guard(wait_for_approval=, on_pending=)`, and a "still waiting for a person" `for_model()` after a timeout
+  - `VETO_APPROVAL_WEBHOOK` (and `VETO_PUBLIC_URL`), sent after the check answers and never able to fail it
+  - `veto approvals list|approve|deny`, `make chat` waiting (`CHAT_APPROVAL_WAIT`, default 120 s)
+  - decisions D-027 (shared admin token, reviewer not verified), D-028 (agent status route is open), D-029 (approval is per call, original verdict kept)
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 819 passed and 14 skipped, 135 SDK tests passed, with Postgres. Docker was off, so a throwaway Postgres 18 ran on port 54329 and `VETO_TEST_DATABASE_URL` pointed at it. Without it the Postgres cases skip.
+  - `make validate replay`: 488 traces, 0 mismatches.
+  - A real run, `veto serve` plus the SDK plus the CLI in separate processes, with no model:
+    - an approved refund ran and returned `{'refund_id': 'R1', 'amount': 250.0}`
+    - a denied refund raised `VetoBlocked` with "A reviewer denied this call: not damaged"
+    - after one 250 refund was approved, an identical second one was still `pending_approval`
+  - The "done when" line with a real chatbot (`make chat` on a model) is not run: it needs your model. The chat tests cover it with a scripted model against a real server.
+- Differences from the plan: `VETO_ADMIN_TOKEN` was wired into `veto serve` in the webhook commit, and `httpx` became a runtime dependency in its own commit. The plan's index was an addition after review.
+- Not done, by design: scope or intent on a decision (feature 3), per-admin identity.
+- Your steps: push `feat/approvals`, open the PR and merge it. After the merge, approve the `publish-sdk` run in the Actions tab to publish veto-guard 0.3.0. To try it: `export VETO_ADMIN_TOKEN=...; make run`, then `LLM_BASE_URL=http://localhost:11434/v1 make chat`, and in a third terminal `uv run veto approvals approve <id>`.
+

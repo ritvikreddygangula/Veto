@@ -371,3 +371,141 @@ async def test_idempotent_retry_with_large_floats_replays(
     again, replayed = await store.check(_inp(args={"amount": value}, key="k"), _allow)
     assert replayed is True
     assert again.call_id == first.call_id
+
+
+# --- approvals ---
+
+
+async def _pending(store: Store, run_id: str = "r1", args: dict[str, Any] | None = None) -> str:
+    rec, _ = await store.check(
+        _inp(run_id=run_id, tool="issue_refund", args=args or {"amount": 250}),
+        lambda _s: _decided("require_approval"),
+    )
+    assert rec.status == "pending_approval"
+    return rec.call_id
+
+
+async def test_approve_pending_call(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    call_id = await _pending(store)
+    rec = await store.decide_approval(call_id, "approved", "dana", "looks fine")
+    assert (rec.status, rec.decision) == ("approved", "require_approval")
+    assert (rec.reviewer, rec.review_reason) == ("dana", "looks fine")
+    assert rec.reviewed_at is not None and rec.reviewed_at > rec.created_at
+    stored = (await store.get_run("r1")).calls[0]
+    assert stored == rec
+    assert await store.get_call(call_id) == rec
+
+
+async def test_deny_pending_call_keeps_it_out_of_history(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    rec = await store.decide_approval(call_id, "denied", "dana", "not damaged")
+    assert (rec.status, rec.review_reason) == ("denied", "not damaged")
+    seen: list[RunState] = []
+    await store.check(_inp(), _capture(seen, "allow"))
+    assert seen[0].history == []
+    assert [a.decision for a in seen[0].attempts] == ["require_approval"]
+
+
+async def test_approved_call_joins_history(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "")
+    seen: list[RunState] = []
+    await store.check(_inp(), _capture(seen, "allow"))
+    assert [(h.call_id, h.status) for h in seen[0].history] == [(call_id, "approved")]
+
+
+async def test_approval_is_bound_to_one_call(make_store: StoreFactory) -> None:
+    store = await make_store()
+    first = await _pending(store)
+    second = await _pending(store)  # the same tool and args again
+    await store.decide_approval(first, "approved", "dana", "")
+    assert (await store.get_call(second)).status == "pending_approval"
+    seen: list[RunState] = []
+    await store.check(_inp(), _capture(seen, "allow"))
+    assert [h.call_id for h in seen[0].history] == [first]
+
+
+async def test_deciding_twice_conflicts(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "")
+    for outcome in ("approved", "denied"):
+        with pytest.raises(ConflictError, match="not pending approval"):
+            await store.decide_approval(call_id, outcome, "eli", "")  # type: ignore[arg-type]
+    assert (await store.get_call(call_id)).reviewer == "dana"
+
+
+async def test_only_pending_calls_can_be_decided(make_store: StoreFactory) -> None:
+    store = await make_store()
+    blocked, _ = await store.check(_inp(), lambda _s: _decided("block"))
+    allowed, _ = await store.check(_inp(), _allow)
+    done, _ = await store.check(_inp(), _allow)
+    await store.report_result(done.call_id, "succeeded", {})
+    for call in (blocked, allowed, done):
+        with pytest.raises(ConflictError, match="not pending approval"):
+            await store.decide_approval(call.call_id, "approved", "dana", "")
+    assert [c.status for c in (await store.get_run("r1")).calls] == [
+        "blocked",
+        "allowed",
+        "succeeded",
+    ]
+
+
+async def test_decide_unknown_call_is_not_found(make_store: StoreFactory) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.decide_approval("call_missing", "approved", "dana", "")
+
+
+async def test_concurrent_decisions_one_wins(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    results = await asyncio.gather(
+        store.decide_approval(call_id, "approved", "dana", ""),
+        store.decide_approval(call_id, "denied", "eli", ""),
+        return_exceptions=True,
+    )
+    winners = [r for r in results if not isinstance(r, BaseException)]
+    losers = [r for r in results if isinstance(r, ConflictError)]
+    assert len(winners) == 1 and len(losers) == 1
+    assert (await store.get_call(call_id)).status == winners[0].status  # type: ignore[union-attr]
+
+
+async def test_approved_call_can_report_a_result_once(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "")
+    await store.report_result(call_id, "succeeded", {"refund_id": "R1"})
+    rec = await store.get_call(call_id)
+    assert (rec.status, rec.result, rec.reviewer) == ("succeeded", {"refund_id": "R1"}, "dana")
+    with pytest.raises(ConflictError, match="result already reported"):
+        await store.report_result(call_id, "failed", {})
+
+
+async def test_denied_call_cannot_report_a_result(make_store: StoreFactory) -> None:
+    store = await make_store()
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "denied", "dana", "")
+    with pytest.raises(ConflictError, match="call was not allowed"):
+        await store.report_result(call_id, "succeeded", {})
+
+
+async def test_list_pending_is_oldest_first_and_limited(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    first = await _pending(store, run_id="a", args={"n": 1})
+    await store.check(_inp(run_id="a"), lambda _s: _decided("block"))
+    second = await _pending(store, run_id="b", args={"n": 2})
+    decided = await _pending(store, run_id="b", args={"n": 3})
+    third = await _pending(store, run_id="a", args={"n": 4})
+    await store.decide_approval(decided, "approved", "dana", "")
+    assert [c.call_id for c in await store.list_pending()] == [first, second, third]
+    assert [c.call_id for c in await store.list_pending(limit=2)] == [first, second]
+
+
+async def test_get_call_unknown_is_not_found(make_store: StoreFactory) -> None:
+    store = await make_store()
+    with pytest.raises(NotFoundError):
+        await store.get_call("call_missing")

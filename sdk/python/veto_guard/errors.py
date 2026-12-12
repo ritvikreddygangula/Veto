@@ -61,6 +61,21 @@ class ApprovalRequired(_Denied):
         "not retry it."
     )
 
+    def __init__(
+        self,
+        violations: list[Violation],
+        call_id: str,
+        tool: str | None = None,
+        waited: float | None = None,
+    ) -> None:
+        self.waited = waited
+        if waited is not None:
+            self.outcome = (
+                f"Veto is still waiting for a person to approve {{tool}} after {waited:g} "
+                "seconds, so it has not run."
+            )
+        super().__init__(violations, call_id, tool)
+
     def _render(self) -> str:
         reasons = "; ".join(f"{v.message} [{v.policy_id}]" for v in self.violations)
         return f"approval required by Veto: {reasons or 'no reason given'} (call {self.call_id})"

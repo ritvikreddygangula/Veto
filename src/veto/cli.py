@@ -11,7 +11,9 @@ import sys
 
 import uvicorn
 
+from veto import approvals_cli
 from veto.api.app import create_app
+from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.config import parse_duration_ms
 from veto.engine import Engine
 from veto.logging import configure_logging
@@ -88,6 +90,7 @@ def _build_parser() -> argparse.ArgumentParser:
     test.add_argument("--json", action="store_true", help="print one JSON object")
     test.add_argument("--min-precision", type=_threshold, default=0.0)
     test.add_argument("--min-recall", type=_threshold, default=0.0)
+    approvals_cli.add_parser(sub)
     return parser
 
 
@@ -121,6 +124,16 @@ def _serve(
     except ValueError as exc:
         print(f"veto: {exc}", file=sys.stderr)
         return 2
+    webhook = os.environ.get("VETO_APPROVAL_WEBHOOK") or None
+    public_url = os.environ.get("VETO_PUBLIC_URL") or None
+    try:
+        if webhook:
+            parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
+        if public_url:
+            parse_http_url(public_url, "VETO_PUBLIC_URL")
+    except ValueError as exc:
+        print(f"veto serve: {exc}", file=sys.stderr)
+        return 2
     if store_kind not in STORES:
         print(
             f'veto serve: store must be "memory" or "postgres", got "{store_kind}"', file=sys.stderr
@@ -133,6 +146,9 @@ def _serve(
         )
         return 2
     configure_logging()
+    admin_token = os.environ.get("VETO_ADMIN_TOKEN") or None
+    if admin_token is None:
+        log.warning("VETO_ADMIN_TOKEN is not set: approving or denying held calls is disabled")
     try:
         engine = Engine.from_policy_set(load_policies(policies), slow_eval_warn_ms=slow_ms)
     except PolicyError as exc:
@@ -167,7 +183,12 @@ def _serve(
         )
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(engine, store),
+            create_app(
+                engine,
+                store,
+                admin_token=admin_token,
+                notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
+            ),
             host=host,
             port=port,
             log_config=None,
@@ -232,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
+    if args.command == "approvals":
+        return approvals_cli.run_approvals(args)
     if args.command == "validate":
         return _validate(args.policies)
     return _test(args.policies, args.traces, args.json, args.min_precision, args.min_recall)

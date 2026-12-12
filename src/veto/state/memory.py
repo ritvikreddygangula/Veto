@@ -17,7 +17,10 @@ from veto.state.base import (
     ConflictError,
     Decide,
     NotFoundError,
+    Outcome,
     RunView,
+    check_pending,
+    check_reportable,
     json_equal,
     run_state_from,
     status_for,
@@ -111,13 +114,45 @@ class MemoryStore:
             run = self._runs[run_id]
             i = run.index[call_id]
             rec = run.records[i]
-            if rec.decision != "allow":
-                raise ConflictError("call was not allowed")
-            if rec.status != "allowed":
-                raise ConflictError("result already reported")
+            check_reportable(rec.decision, rec.status)
             run.records[i] = replace(
                 rec, status=status, result=copy.deepcopy(result), reported_at=self._clock()
             )
+
+    async def decide_approval(
+        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+    ) -> CallRecord:
+        run_id = self._call_run.get(call_id)
+        if run_id is None:
+            raise NotFoundError(f"call {call_id} not found")
+        async with self._lock(run_id):
+            run = self._runs[run_id]
+            i = run.index[call_id]
+            rec = run.records[i]
+            check_pending(rec.status)
+            decided = replace(
+                rec,
+                status=outcome,
+                reviewer=reviewer,
+                review_reason=reason,
+                reviewed_at=self._clock(),
+            )
+            run.records[i] = decided
+            return _copy(decided)
+
+    async def list_pending(self, limit: int = 100) -> list[CallRecord]:
+        pending = [
+            r for run in self._runs.values() for r in run.records if r.status == "pending_approval"
+        ]
+        pending.sort(key=lambda r: (r.created_at, r.call_id))
+        return [_copy(r) for r in pending[:limit]]
+
+    async def get_call(self, call_id: str) -> CallRecord:
+        run_id = self._call_run.get(call_id)
+        if run_id is None:
+            raise NotFoundError(f"call {call_id} not found")
+        run = self._runs[run_id]
+        return _copy(run.records[run.index[call_id]])
 
     async def get_run(self, run_id: str) -> RunView:
         run = self._runs.get(run_id)

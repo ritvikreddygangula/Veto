@@ -1445,6 +1445,7 @@ source = { editable = "." }
 dependencies = [
     { name = "cel-expr-python" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "protobuf" },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
@@ -1472,6 +1473,7 @@ dev = [
 requires-dist = [
     { name = "cel-expr-python", specifier = "==0.1.4" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "protobuf" },
     { name = "psycopg", extras = ["binary"] },
     { name = "psycopg-pool" },
@@ -1497,7 +1499,7 @@ dev = [
 
 [[package]]
 name = "veto-guard"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "sdk/python" }
 dependencies = [
     { name = "httpx" },

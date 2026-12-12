@@ -200,3 +200,25 @@ Chosen: GitHub Actions. The page is served by a Worker with static assets only (
 - The site is built for the root, so the `/Veto/` base path is gone.
 Reason: one pipeline gates both the tests and the publish, and the domain comes from the repo rather than a dashboard setting. Cost: the repo now needs two secrets, `CLOUDFLARE_API_TOKEN` (scoped to Workers and the one zone) and `CLOUDFLARE_ACCOUNT_ID`, which D-025 avoided.
 Revisit when: the page needs per-pull-request previews (`wrangler preview`).
+
+## D-027: One shared admin token, and a reviewer name nobody checks   (2026-12-12, approvals)
+Context: held calls (`require_approval`) stayed `pending_approval` forever. Approving one is the first action that must not be open to the agent, and the API had no authentication.
+Options: authenticate the whole API; give each admin an identity; one token for the new admin endpoints only.
+Chosen: `VETO_ADMIN_TOKEN`, sent as `Authorization: Bearer`, required by `GET /v1/approvals` and `POST /v1/calls/{id}/approve|deny`. Unset or empty means those endpoints answer 503 and the rest of the API is unchanged. The token is compared in constant time, is only ever read from the environment (never a CLI flag), and is not logged.
+- The `reviewer` in a decision is whatever the caller typed. It is recorded, not verified.
+Reason: smallest step that keeps an agent from approving itself, and it leaves `/v1/check` exactly as it was. Cost: anyone with the token can sign any name, and one leaked token approves everything until it is rotated. The audit trail is only as good as the people holding the token.
+Revisit when: per-admin credentials exist (the feedback feature records an authenticated reviewer).
+
+## D-028: An agent can poll its own call without the admin token   (2026-12-12, approvals)
+Context: `@run.guard(wait_for_approval=...)` has to learn the outcome, and the SDK runs inside the agent, which must not hold the admin token.
+Options: give agents a second token; let the agent read the call by id.
+Chosen: `GET /v1/calls/{call_id}` returns only `{call_id, status, reason}`: no arguments, no reviewer name. It is open like `/v1/check`.
+Reason: the agent already knows its call id and its arguments, and learns nothing it could not infer. A call id is a ULID: not a secret, but not guessable in practice. Cost: someone who learns a call id can see that call's status and the reviewer's reason text, so reasons should not hold secrets.
+Revisit when: the whole API has authentication. Then this route takes the agent's credential.
+
+## D-029: An approval is for one call, and the call keeps its original verdict   (2026-12-12, approvals)
+Context: an approval must never turn into permission for later calls (`future_plans.md`, section 1).
+Chosen: approving changes only that call's `status` to `approved` (or `denied`) and records reviewer, reason and time. Its `decision` stays `require_approval`, so the record shows what Veto decided and what a person then did. An approved call joins `history` (it may now run) and reports its result like an allowed call; a denied or still-pending call never enters `history` and cannot report. Every other call, including an identical one, is checked on its own and is held again. Tests: `test_approval_is_bound_to_one_call` (both stores) and `test_approving_one_refund_does_not_release_another`.
+Reason: this keeps approval separate from policy: nothing learns from it yet. Cost: a person who wants "always allow refunds like this" cannot say so; that is the next feature (scope on a decision).
+Revisit when: decisions carry a scope.
+

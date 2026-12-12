@@ -42,11 +42,15 @@ class FakeServer:
     checks: list[Responder | httpx.Response] = field(default_factory=list)
     report: Responder | httpx.Response = field(default_factory=lambda: httpx.Response(204))
     requests: list[httpx.Request] = field(default_factory=list)
+    # Answers to GET /v1/calls/{id}, one per poll; the last one repeats.
+    statuses: list[Responder | httpx.Response] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.path == "/v1/check":
             step = self.checks.pop(0) if len(self.checks) > 1 else self.checks[0]
+        elif request.method == "GET":
+            step = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
         else:
             step = self.report
         return step(request) if callable(step) else step
@@ -65,6 +69,12 @@ class FakeServer:
 
 def respond(decision: str = "allow", **kw: Any) -> httpx.Response:
     return httpx.Response(200, json=decision_body(decision, **kw))
+
+
+def status_response(
+    status: str, reason: str | None = None, *, call_id: str = "call_1"
+) -> httpx.Response:
+    return httpx.Response(200, json={"call_id": call_id, "status": status, "reason": reason})
 
 
 def raise_(exc: Exception) -> Responder:

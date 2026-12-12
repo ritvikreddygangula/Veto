@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import socket
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -78,6 +81,9 @@ def _run(
     monkeypatch.setenv("VETO_URL", veto_url)
     monkeypatch.setenv("LLM_BASE_URL", "http://model.test/v1")
     monkeypatch.setenv("NO_COLOR", "1")
+    # A held call returns at once unless a test sets CHAT_APPROVAL_WAIT itself.
+    if "CHAT_APPROVAL_WAIT" not in os.environ:
+        monkeypatch.setenv("CHAT_APPROVAL_WAIT", "0")
     it = _lines(*typed)
 
     def read(_prompt: str) -> str:
@@ -179,3 +185,95 @@ def test_veto_down_exits_1_without_a_traceback(
     err = capfd.readouterr().err
     assert f"cannot reach Veto at {url}" in err
     assert "Traceback" not in err
+
+
+# --- waiting for a person ---
+
+REFUND_SCRIPT = (
+    _use(("lookup_order", {"order_id": "A-1001"})),
+    _use(("issue_refund", {"order_id": "A-1001", "amount": 250.0})),
+)
+
+
+def _decide_when_pending(url: str, token: str, verb: str, reason: str = "") -> threading.Thread:
+    """Act as the admin from another thread: decide the first call that shows up as pending."""
+
+    def work() -> None:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            resp = httpx.get(f"{url}/v1/approvals", headers={"Authorization": f"Bearer {token}"})
+            items = resp.json()["approvals"]
+            if items:
+                httpx.post(
+                    f"{url}/v1/calls/{items[0]['call_id']}/{verb}",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"reviewer": "dana", "reason": reason},
+                )
+                return
+            time.sleep(0.05)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_an_approved_call_runs_and_the_chat_carries_on(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    veto_admin_url: str,
+    admin_token: str,
+) -> None:
+    monkeypatch.setenv("CHAT_APPROVAL_WAIT", "20")
+    model = FakeModel(*REFUND_SCRIPT, _say("Refunded."))
+    admin = _decide_when_pending(veto_admin_url, admin_token, "approve", "damaged item")
+    assert _run(monkeypatch, veto_admin_url, model, "refund 250 on A-1001") == 0
+    admin.join(5)
+
+    assert json.loads(model.tool_results()[1]) == {
+        "amount": 250.0,
+        "order_id": "A-1001",
+        "refund_id": "R-A-1001",
+    }
+    out = capfd.readouterr().out
+    assert "waiting for approval: issue_refund" in out
+    assert "veto approvals approve call_" in out
+    assert "approved by dana" in out
+    assert "veto> Veto is holding" not in out
+    assert "bot> Refunded." in out
+
+
+def test_a_denied_call_tells_the_model_and_the_user_why(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    veto_admin_url: str,
+    admin_token: str,
+) -> None:
+    monkeypatch.setenv("CHAT_APPROVAL_WAIT", "20")
+    model = FakeModel(*REFUND_SCRIPT, _say("It was refused."))
+    admin = _decide_when_pending(veto_admin_url, admin_token, "deny", "not damaged")
+    assert _run(monkeypatch, veto_admin_url, model, "refund 250 on A-1001") == 0
+    admin.join(5)
+
+    assert "A reviewer denied this call: not damaged" in model.tool_results()[1]
+    out = capfd.readouterr().out
+    assert "veto> A reviewer denied issue_refund: not damaged" in out
+    assert "veto> Veto is holding" not in out
+
+
+def test_an_unanswered_call_times_out_still_held(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], veto_admin_url: str
+) -> None:
+    monkeypatch.setenv("CHAT_APPROVAL_WAIT", "1")
+    model = FakeModel(*REFUND_SCRIPT, _say("Still waiting on a person."))
+    assert _run(monkeypatch, veto_admin_url, model, "refund 250 on A-1001") == 0
+    assert "still waiting for a person" in model.tool_results()[1]
+    out = capfd.readouterr().out
+    assert "veto> Veto is holding issue_refund for approval" in out
+
+
+def test_a_bad_wait_setting_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], veto_url: str
+) -> None:
+    monkeypatch.setenv("CHAT_APPROVAL_WAIT", "soon")
+    assert _run(monkeypatch, veto_url, FakeModel()) == 1
+    assert "CHAT_APPROVAL_WAIT" in capsys.readouterr().err

@@ -286,14 +286,22 @@ class ReplayModel:
 # --- tools and the agent loop -----------------------------------------------------------
 
 
-def make_tools(run: Run) -> dict[str, Callable[..., Any]]:
+def make_tools(
+    run: Run,
+    *,
+    wait_for_approval: float | None = None,
+    on_pending: Callable[[str, str], None] | None = None,
+) -> dict[str, Callable[..., Any]]:
+    """The shop's tools, guarded. With wait_for_approval, a held refund waits for a person."""
+    held = run.guard(wait_for_approval=wait_for_approval, on_pending=on_pending)
+
     @run.guard
     def lookup_order(order_id: str) -> dict[str, Any]:
         if order_id not in ORDERS:
             raise LookupError(f"no order {order_id}")
         return ORDERS[order_id]
 
-    @run.guard
+    @held
     def issue_refund(order_id: str, amount: float) -> dict[str, Any]:
         return {"refund_id": f"R-{order_id}", "order_id": order_id, "amount": amount}
 
