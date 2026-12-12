@@ -91,6 +91,19 @@ def _trace_check(
     return GateCheck("traces", True, f"{len(pairs)} traces: only in-scope decisions changed")
 
 
+def _own_case_fixed(p: Proposal, after: StepOutcome) -> bool:
+    """Whether the change did its job on one of the suggestion's own decisions.
+
+    A stored decision is replayed alone, without the run history it had, so a rule about
+    history may block it before and after (D-049). It is judged on the rule being changed:
+    a narrowed rule must no longer hold it, a new hold must hold it.
+    """
+    if not after.mismatch:
+        return True
+    holds = any(v.policy_id == p.rule_id for v in after.violations)
+    return not holds if p.template == "narrow" else holds
+
+
 def _feedback_check(
     p: Proposal, rows: Sequence[dict[str, Any]], base: Engine, cand: Engine, counts: Counter[str]
 ) -> GateCheck:
@@ -101,7 +114,7 @@ def _feedback_check(
     problems: list[str] = []
     for before, after in _pairs(base, cand, cases):
         run = after.trace.run_id
-        if run in own and after.mismatch:
+        if run in own and not _own_case_fixed(p, after):
             problems.append(f"{run} is not {after.trace.expect} after the change")
         elif after.mismatch and not before.mismatch:
             problems.append(f"{run} would get worse")

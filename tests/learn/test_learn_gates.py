@@ -154,3 +154,26 @@ def test_a_hold_that_contradicts_a_labeled_trace_fails() -> None:
     rows = [_row(i, "denied") for i in (1, 2, 3)]
     res = gate_suggestion(_proposal(rows), _active(), [_trace(1, 50, "damaged", "allow")], rows)
     assert _names(res)["traces"] is False
+
+
+NEEDS_ORDER = RULES + (
+    "  - id: needs-order\n    description: a refund names its order\n    tools: [issue_refund]\n"
+    '    effect: block\n    violation: "!has(call.args.order_id)"\n    message: no order\n'
+)
+
+
+def test_a_case_another_rule_still_blocks_passes_when_its_own_rule_lets_go() -> None:
+    # The stored decision had its lookup in the run's history; a replayed case does not, so a
+    # rule about history blocks it before and after. The change is judged on its own rule.
+    active = _active(NEEDS_ORDER)
+    res = gate_suggestion(_proposal(active=active), active, GOOD_TRACES, _approvals())
+    assert _names(res)["feedback"] is True, res
+    assert res.passed, [c for c in res.checks if not c.passed]
+
+
+def test_a_case_its_own_rule_still_holds_fails_even_when_another_rule_blocks_it() -> None:
+    active = _active(NEEDS_ORDER)
+    p = _proposal(active=active)
+    same = replace(p, candidate=active)
+    res = gate_suggestion(same, active, GOOD_TRACES, _approvals())
+    assert _names(res)["feedback"] is False
