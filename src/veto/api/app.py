@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -16,8 +18,10 @@ from veto.api.body import parse_body
 from veto.api.errors import ApiError, install_error_handlers, store_errors
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
+    ActivateRequest,
     ApprovalDecisionRequest,
     CheckRequest,
+    PublishRequest,
     ResultRequest,
     approval_json,
     call_json,
@@ -26,9 +30,11 @@ from veto.api.models import (
     feedback_json,
     policies_json,
     run_json,
+    version_json,
     violation_json,
 )
 from veto.api.notify import Notifier, safely
+from veto.api.runtime import PolicyRuntime, PublishError
 from veto.engine import Call, Engine, RunState
 from veto.feedback import (
     SCOPES,
@@ -49,15 +55,34 @@ def create_app(
     admin_token: str | None = None,
     notifier: Notifier | None = None,
     feedback_redact: Sequence[str] = (),
+    policy_poll_seconds: float = 3.0,
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
+
+    runtime = PolicyRuntime(engine, store)
+    log = logging.getLogger("veto.api")
+
+    async def follow_store() -> None:
+        """Pick up versions another server published, every few seconds."""
+        while True:
+            await asyncio.sleep(policy_poll_seconds)
+            try:
+                await runtime.refresh()
+            except Exception as exc:  # the store may be briefly unreachable
+                log.warning("could not read the active rule set (%s)", type(exc).__name__)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await store.open()
+        poller: asyncio.Task[None] | None = None
         try:
+            await runtime.sync()
+            if policy_poll_seconds > 0:
+                poller = asyncio.create_task(follow_store())
             yield
         finally:
+            if poller is not None:
+                poller.cancel()
             close = getattr(notifier, "aclose", None)
             if close is not None:
                 await close()
@@ -82,9 +107,10 @@ def create_app(
         now = clock()
         t0 = perf_counter_ns()
         call = Call(body.run_id, body.agent_id, body.tool, body.args)
+        live = runtime.engine  # read once: this check decides and reports on one rule set
 
         def decide(state: RunState) -> Decided:
-            decision = engine.evaluate(call, state, now)
+            decision = live.evaluate(call, state, now)
             return Decided(decision, (perf_counter_ns() - t0) // 1000)
 
         inp = CheckInput(body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key)
@@ -196,6 +222,51 @@ def create_app(
 
     @app.get("/v1/policies")
     async def get_policies() -> JSONResponse:
-        return JSONResponse(policies_json(engine.policy_version, engine.policies))
+        live = runtime.engine
+        return JSONResponse(policies_json(live.policy_version, live.policies))
+
+    def policy_error(exc: PublishError) -> ApiError:
+        return ApiError(400, "invalid_policies", str(exc))
+
+    @app.post("/v1/policies", dependencies=admin)
+    async def publish(request: Request) -> JSONResponse:
+        body = await parse_body(request, PublishRequest)
+        try:
+            with store_errors():
+                stored, locked = await runtime.publish(body.policies, body.author, body.parent)
+        except PublishError as exc:
+            raise policy_error(exc) from None
+        request.state.log_fields = {"policy_version": stored.version, "author": body.author}
+        return JSONResponse({**version_json(stored), "locked_changed": locked})
+
+    @app.get("/v1/policies/versions", dependencies=admin)
+    async def list_versions() -> JSONResponse:
+        with store_errors():
+            await runtime.sync()
+            active = await store.get_active_policy()
+            versions = await store.list_policy_versions()
+        return JSONResponse(
+            {
+                "active": None if active is None else active.version,
+                "versions": [version_json(v) for v in versions],
+            }
+        )
+
+    @app.get("/v1/policies/{version}", dependencies=admin)
+    async def get_version(version: str) -> JSONResponse:
+        with store_errors():
+            stored = await store.get_policy_version(version)
+        return JSONResponse(version_json(stored, content=True))
+
+    @app.post("/v1/policies/{version}/activate", dependencies=admin)
+    async def activate(version: str, request: Request) -> JSONResponse:
+        body = await parse_body(request, ActivateRequest)
+        try:
+            with store_errors():
+                stored = await runtime.activate(version, body.expected_active, body.actor)
+        except PublishError as exc:
+            raise policy_error(exc) from None
+        request.state.log_fields = {"policy_version": stored.version, "author": body.actor}
+        return JSONResponse(version_json(stored))
 
     return app
