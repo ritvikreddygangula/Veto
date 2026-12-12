@@ -704,3 +704,7 @@ Only real measurements, with the command, date and hardware.
 - Limits you should know: gate results are what the admin client sent (the server checks the rule set, not your traces); the shadow gate is the one thing it cannot be talked out of; one candidate at a time, so suggestions are shadowed one after another; `generate` reads at most 500 decisions; scopes are equality and ceilings only, no agent scopes, lists or ranges on several fields; a suggestion is stale after any publish, even an unrelated one; the minimum of 20 checks needs traffic, and a quiet tool never reaches it (publish by hand then).
 - Not done, by design: auto-activation and the watch-and-roll-back loop (feature 8), other templates, suggestions touching several rules, running `generate` inside the server.
 - Your steps: push `feat/rule-suggestions`, open the PR and merge it. To try it: set both tokens, approve three similar held calls with `veto approvals approve --scope category --max ... --equals ...`, then `veto suggestions generate --traces <dir>`, `show`, `shadow`, send traffic, `accept`.
+
+### 2026-12-12: Plan for `feat/auto-promote`
+
+- `feat/rule-suggestions` is merged (PR #20). Branched `feat/auto-promote` off main and wrote `docs/superpowers/plans/2026-12-12-auto-promote.md` (7 tasks). Waiting for your OK; one open choice: the default mode `manual` makes feature 7 need `veto auto set TOOL --mode suggest` first.
