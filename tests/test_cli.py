@@ -136,7 +136,12 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
     monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
-    for name in ("VETO_ADMIN_TOKEN", "VETO_APPROVAL_WEBHOOK", "VETO_PUBLIC_URL"):
+    for name in (
+        "VETO_ADMIN_TOKEN",
+        "VETO_APPROVAL_WEBHOOK",
+        "VETO_PUBLIC_URL",
+        "VETO_FEEDBACK_REDACT",
+    ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
-    assert seen == {"admin_token": None, "notifier": None}
+    assert seen == {"admin_token": None, "notifier": None, "feedback_redact": ()}

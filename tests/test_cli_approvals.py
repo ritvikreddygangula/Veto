@@ -83,11 +83,17 @@ def test_approve_and_deny_send_reviewer_and_reason(
 ) -> None:
     body = {"call_id": "call_AAA", "tool": "issue_refund", "status": past}
     seen = _serve(monkeypatch, lambda r: httpx.Response(200, json=body))
-    code = main(["approvals", verb, "call_AAA", "--reviewer", "dana", "--reason", "damaged"])
+    argv = ["approvals", verb, "call_AAA", "--scope", "this_call"]
+    argv += ["--reviewer", "dana", "--reason", "damaged"]
+    code = main(argv)
     assert code == 0
     (req,) = seen
     assert req.method == "POST" and req.url.path == f"/v1/calls/call_AAA/{verb}"
-    assert json.loads(req.content) == {"reviewer": "dana", "reason": "damaged"}
+    assert json.loads(req.content) == {
+        "reviewer": "dana",
+        "reason": "damaged",
+        "scope": "this_call",
+    }
     assert req.headers["authorization"] == f"Bearer {TOKEN}"
     assert f"{past} call_AAA" in capsys.readouterr().out
 
@@ -95,8 +101,12 @@ def test_approve_and_deny_send_reviewer_and_reason(
 def test_reviewer_defaults_to_the_os_user(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("getpass.getuser", lambda: "ritvik")
     seen = _serve(monkeypatch, lambda r: httpx.Response(200, json={"status": "approved"}))
-    assert main(["approvals", "approve", "call_AAA"]) == 0
-    assert json.loads(seen[0].content) == {"reviewer": "ritvik", "reason": ""}
+    assert main(["approvals", "approve", "call_AAA", "--scope", "this_call"]) == 0
+    assert json.loads(seen[0].content) == {
+        "reviewer": "ritvik",
+        "reason": "",
+        "scope": "this_call",
+    }
 
 
 def test_a_conflict_prints_the_servers_message_and_exits_1(
@@ -104,7 +114,7 @@ def test_a_conflict_prints_the_servers_message_and_exits_1(
 ) -> None:
     err = {"error": {"code": "conflict", "message": "call is not pending approval"}}
     _serve(monkeypatch, lambda r: httpx.Response(409, json=err))
-    assert main(["approvals", "approve", "call_AAA"]) == 1
+    assert main(["approvals", "approve", "call_AAA", "--scope", "this_call"]) == 1
     stderr = capsys.readouterr().err
     assert "409" in stderr and "call is not pending approval" in stderr
 
@@ -175,3 +185,66 @@ def test_approve_needs_a_call_id() -> None:
     with pytest.raises(SystemExit) as exc:
         main(["approvals", "approve"])
     assert exc.value.code == 2
+
+
+def test_a_decision_without_a_scope_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _serve(monkeypatch, lambda r: httpx.Response(200, json={}))
+    with pytest.raises(SystemExit) as exit_:
+        main(["approvals", "approve", "call_AAA"])
+    assert exit_.value.code == 2
+    assert seen == []
+
+
+def test_category_conditions_are_sent_as_the_server_expects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _serve(monkeypatch, lambda r: httpx.Response(200, json={"status": "approved"}))
+    argv = ["approvals", "approve", "call_AAA", "--scope", "category", "--reviewer", "d"]
+    argv += ["--max", "amount=500", "--max", "qty=3.5", "--equals", "reason=damaged"]
+    argv += ["--equals", "express=true", "--equals", "n=2", "--agent", "support-bot"]
+    assert main(argv) == 0
+    assert json.loads(seen[0].content) == {
+        "reviewer": "d",
+        "reason": "",
+        "scope": "category",
+        "conditions": {
+            "arg_max": {"amount": 500, "qty": 3.5},
+            "arg_equals": {"reason": "damaged", "express": True, "n": 2},
+            "agent_id": "support-bot",
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--scope", "this_call", "--max", "amount=5"],
+        ["--scope", "suggest", "--equals", "a=b"],
+        ["--scope", "suggest", "--agent", "bot"],
+        ["--scope", "category", "--max", "amount=abc"],
+        ["--scope", "category", "--max", "amount"],
+        ["--scope", "category", "--equals", "=x"],
+        ["--scope", "category"],
+    ],
+)
+def test_conditions_that_cannot_work_exit_2_without_a_request(
+    extra: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = _serve(monkeypatch, lambda r: httpx.Response(200, json={}))
+    assert main(["approvals", "approve", "call_AAA", *extra]) == 2
+    assert seen == []
+    assert "veto approvals" in capsys.readouterr().err
+
+
+def test_a_refused_intent_shows_the_servers_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    err = {
+        "error": {"code": "invalid_intent", "message": "the conditions do not describe this call"}
+    }
+    _serve(monkeypatch, lambda r: httpx.Response(400, json=err))
+    argv = ["approvals", "approve", "call_AAA", "--scope", "category", "--max", "amount=1"]
+    assert main(argv) == 1
+    assert "do not describe this call" in capsys.readouterr().err

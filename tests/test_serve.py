@@ -127,3 +127,52 @@ def test_serve_walkthrough_end_to_end() -> None:
     finally:
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=5)
+
+
+def test_a_malformed_feedback_redact_setting_exits_2_and_names_it() -> None:
+    done = subprocess.run(
+        [*VETO, "serve", "--addr", f"127.0.0.1:{_free_port()}"],
+        capture_output=True,
+        env={**os.environ, "VETO_FEEDBACK_REDACT": "card..number"},
+        timeout=20,
+    )
+    assert done.returncode == 2
+    assert b"VETO_FEEDBACK_REDACT" in done.stderr
+
+
+def test_serve_redacts_feedback_and_needs_a_scope() -> None:
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    auth = {"Authorization": "Bearer tok"}
+    proc = subprocess.Popen(
+        [*VETO, "serve", "--addr", f"127.0.0.1:{port}", "--policies", "policies"],
+        stderr=subprocess.PIPE,
+        env={
+            **os.environ,
+            "VETO_ADMIN_TOKEN": "tok",
+            "VETO_FEEDBACK_REDACT": "card.number",
+        },
+    )
+    try:
+        _wait_healthy(f"{base}/healthz")
+        with httpx.Client(base_url=base) as c:
+            look = c.post(
+                "/v1/check",
+                json={"run_id": "f1", "tool": "lookup_order", "args": {"order_id": "A-1"}},
+            ).json()
+            done = {"status": "succeeded", "result": {"order_id": "A-1"}}
+            c.post(f"/v1/calls/{look['call_id']}/result", json=done)
+            args = {"order_id": "A-1", "amount": 250, "card": {"number": "4111", "last4": "1"}}
+            held = c.post(
+                "/v1/check", json={"run_id": "f1", "tool": "issue_refund", "args": args}
+            ).json()
+            url = f"/v1/calls/{held['call_id']}/approve"
+            assert c.post(url, headers=auth, json={"reviewer": "d"}).status_code == 400
+            ok = c.post(url, headers=auth, json={"reviewer": "d", "scope": "suggest"})
+            assert ok.status_code == 200
+            listing = c.get("/v1/feedback", headers=auth)
+            assert "4111" not in listing.text
+            assert listing.json()["feedback"][0]["args"]["card"] == {"last4": "1"}
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
