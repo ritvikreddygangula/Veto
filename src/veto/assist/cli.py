@@ -7,13 +7,17 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 from veto.assist.doctor import Finding, diagnose, unused_rules
+from veto.assist.draft import Draft, draft
 from veto.assist.sample import stored_sample, traces_sample
 from veto.assist.suggest import NoFix, Suggestion
-from veto.policy import PolicyError, PolicySet, load_policies
-from veto.replay.traces import TraceError, TraceLine
+from veto.assist.templates import DraftError
+from veto.assist.writer import WriteError, append_rule
+from veto.policy import PolicyError, PolicySet, load_policies, policy_to_yaml
+from veto.replay.traces import TraceError, TraceLine, load_traces
 from veto.state.base import CallRecord
 
 DEFAULT_POLICIES = "./policies"
@@ -34,10 +38,28 @@ def add_parser(sub: Any) -> None:
     )
     doctor.add_argument("--json", action="store_true", help="print one JSON object")
 
+    drafter = actions.add_parser("draft", help="draft a rule from one sentence, and check it")
+    drafter.add_argument("sentence", help='for example "only email addresses at our domain"')
+    drafter.add_argument(
+        "--set",
+        dest="values",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="a value the sentence does not give (repeatable), such as domain=example.com",
+    )
+    drafter.add_argument("--template", default=None, help="choose the template yourself")
+    drafter.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
+    drafter.add_argument("--traces", default=DEFAULT_TRACES, help="a .jsonl file or a directory")
+    drafter.add_argument("--write-rule", metavar="FILE", help="add the rule to this policy file")
+    drafter.add_argument("--write-cases", metavar="FILE", help="save the generated cases here")
+
 
 def run_rules(args: argparse.Namespace) -> int:
     if args.rules_command == "doctor":
         return _doctor(args.policies, args.traces, args.database_url, args.json)
+    if args.rules_command == "draft":
+        return _draft(args)
     raise AssertionError(args.rules_command)  # pragma: no cover
 
 
@@ -191,3 +213,84 @@ def suggestions_json(results: list[Suggestion | NoFix]) -> list[dict[str, Any]]:
             }
         out.append(item)
     return out
+
+
+def _parse_values(items: list[str]) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for item in items:
+        name, sep, value = item.partition("=")
+        if not sep or not name:
+            raise DraftError(
+                f"--set needs NAME=VALUE, for example --set domain=example.com: {item!r}"
+            )
+        values[name] = value
+    return values
+
+
+def _case_json(case: TraceLine) -> str:
+    obj: dict[str, Any] = {
+        "run_id": case.run_id,
+        "step": case.step,
+        "tool": case.tool,
+        "args": case.args,
+        "expect": case.expect,
+    }
+    if case.expect_policies is not None:
+        obj["expect_policies"] = list(case.expect_policies)
+    if case.note:
+        obj["note"] = case.note
+    return json.dumps(obj, allow_nan=False)
+
+
+def _gate_line(result: Draft) -> tuple[str, bool]:
+    own = result.own_cases.summary
+    existing = result.existing.summary
+    assert own is not None and existing is not None
+    cases = f"own cases {own.total - own.mismatches}/{own.total} pass"
+    seen = (
+        f"existing traces {existing.total} steps, {len(result.existing.changes)} decisions change"
+    )
+    if result.ok:
+        return f"gate: {cases}, {seen}", True
+    return f"gate: FAILED: {cases}, {seen}", False
+
+
+def _draft(args: argparse.Namespace) -> int:
+    try:
+        values = _parse_values(args.values)
+        policies = load_policies(args.policies)
+        traces = load_traces(args.traces)
+        result = draft(args.sentence, values, policies, traces, args.template)
+    except (PolicyError, TraceError) as exc:
+        return _fail("draft", str(exc))
+    except DraftError as exc:
+        return _fail("draft", str(exc), 2 if exc.usage else 1)
+    line, passed = _gate_line(result)
+    print(f"template: {result.template}")
+    print("rule:")
+    print(policy_to_yaml(result.policy).rstrip("\n"))
+    print(f"cases ({len(result.cases)}), as JSON lines:")
+    for case in result.cases:
+        print(_case_json(case))
+    print(line)
+    if not passed:
+        for change in result.existing.changes[:5]:
+            print(f"  {change.file}:{change.line} {change.tool}: {change.before} -> {change.after}")
+        print("nothing was written")
+        return 1
+    cases_path = Path(args.write_cases) if args.write_cases else None
+    if cases_path is not None and cases_path.exists():
+        return _fail("draft", f"{cases_path} already exists; nothing was written", 1)
+    if args.write_rule:
+        try:
+            append_rule(Path(args.write_rule), result.policy)
+        except WriteError as exc:
+            return _fail("draft", str(exc), 1)
+        print(f"wrote {result.policy.id} to {args.write_rule}")
+    if cases_path is not None:
+        try:
+            cases_path.write_text("".join(_case_json(c) + "\n" for c in result.cases))
+        except OSError as exc:
+            return _fail("draft", f"cannot write {cases_path}: {exc.strerror or exc}", 1)
+        print(f"wrote {len(result.cases)} cases to {cases_path}")
+    return 0
