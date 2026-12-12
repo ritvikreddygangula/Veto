@@ -26,6 +26,7 @@ from veto.state.base import (
     Outcome,
     PolicyVersion,
     RunView,
+    ShadowCandidate,
     check_pending,
     check_reportable,
     run_state_from,
@@ -358,6 +359,25 @@ class PostgresStore:
                 (limit,),
             )
             return [Activation(r[0], r[1], r[2], _utc(r[3])) for r in await cur.fetchall()]
+
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        now = self._clock()
+        async with self._pool.connection() as conn, conn.transaction():
+            if version is not None:
+                await self._version(conn, version)  # NotFoundError if unknown
+            await conn.execute(
+                "INSERT INTO shadow_candidates (version, actor, at) VALUES (%s, %s, %s)",
+                (version, actor, now),
+            )
+        return ShadowCandidate(version, actor, now)
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT version, actor, at FROM shadow_candidates ORDER BY set_id DESC LIMIT 1"
+            )
+            row = await cur.fetchone()
+        return None if row is None else ShadowCandidate(row[0], row[1], _utc(row[2]))
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         async with self._pool.connection() as conn:

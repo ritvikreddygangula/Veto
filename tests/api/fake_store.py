@@ -133,6 +133,12 @@ class FakeStore:
     async def list_activations(self, limit: int = 100) -> list[Any]:
         return []
 
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> Any:
+        raise NotFoundError(f"policy version {version} not found")
+
+    async def get_shadow_candidate(self) -> Any:
+        return None
+
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [r for r in self._calls.values() if r.status == "pending_approval"]
         pending.sort(key=lambda r: (r.created_at, r.call_id))

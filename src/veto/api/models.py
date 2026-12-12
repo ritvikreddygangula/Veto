@@ -56,6 +56,15 @@ class PublishRequest(BaseModel):
     parent: str = Field(min_length=1, max_length=200)
 
 
+class ShadowRequest(BaseModel):
+    """Load a stored version as the shadow candidate, or clear the slot with `version: null`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: str | None = Field(max_length=200)
+    actor: str = Field(min_length=1, max_length=128)
+
+
 class ActivateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

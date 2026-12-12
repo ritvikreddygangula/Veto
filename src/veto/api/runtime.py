@@ -14,7 +14,7 @@ from typing import Literal
 from veto.engine import Engine
 from veto.policy import PolicyError, PolicySet, dump_policies, parse_policies
 from veto.policy.diff import locked_changes
-from veto.state.base import ConflictError, PolicyVersion, Store, utc_now
+from veto.state.base import ConflictError, PolicyVersion, ShadowCandidate, Store, utc_now
 
 log = logging.getLogger("veto.api")
 
@@ -34,10 +34,12 @@ def engine_from_version(pv: PolicyVersion, *, slow_eval_warn_ms: float = 50.0) -
 class PolicyRuntime:
     def __init__(self, engine: Engine, store: Store) -> None:
         self.engine = engine
+        self.candidate: Engine | None = None  # the shadow candidate, if one is loaded (D-043)
         self._store = store
         self._slow_ms = engine.slow_eval_warn_ms
         self._started = False
         self._failed: str | None = None  # the last stored version that would not compile
+        self._candidate_failed: str | None = None
 
     def _current_set(self) -> PolicySet:
         return PolicySet(self.engine.policies, self.engine.policy_version)
@@ -67,7 +69,63 @@ class PolicyRuntime:
             )
 
     async def refresh(self) -> bool:
-        """One poll step: if the store's active version differs, compile it and swap."""
+        """One poll step: follow the store's active version and its shadow candidate."""
+        changed = await self._refresh_active()
+        await self._refresh_candidate()
+        return changed
+
+    async def _refresh_candidate(self) -> None:
+        row = await self._store.get_shadow_candidate()
+        want = None if row is None else row.version
+        if want is not None and want == self.engine.policy_version:
+            # Comparing a version with itself says nothing: it became active, so clear the
+            # slot for good, or rolling back later would bring the old candidate back.
+            await self._store.set_shadow_candidate(None, "system")
+            want = None
+        if want is None:
+            self.candidate = None
+            return
+        if self.candidate is not None and self.candidate.policy_version == want:
+            return
+        if want == self._candidate_failed:
+            return
+        try:
+            stored = await self._store.get_policy_version(want)
+            self.candidate = engine_from_version(stored, slow_eval_warn_ms=self._slow_ms)
+            self._candidate_failed = None
+        except Exception as exc:  # a bad candidate must never affect a check
+            self._candidate_failed = want
+            self.candidate = None
+            log.error("shadow candidate %s cannot be loaded (%s)", want, type(exc).__name__)
+
+    async def set_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        """Load a stored version as the shadow candidate, or clear the slot with None."""
+        await self.sync()
+        if version is None:
+            row = await self._store.set_shadow_candidate(None, actor)
+            self.candidate = None
+            return row
+        if version == self.engine.policy_version:
+            raise PublishError("that version is the active one: nothing to compare it with")
+        stored = await self._store.get_policy_version(version)
+        try:
+            engine = engine_from_version(stored, slow_eval_warn_ms=self._slow_ms)
+        except PolicyError as exc:
+            raise PublishError(f"that version cannot be loaded: {exc.reason}") from None
+        row = await self._store.set_shadow_candidate(version, actor)
+        self.candidate = engine
+        self._candidate_failed = None
+        return row
+
+    async def _candidate_became_active(self, actor: str) -> None:
+        if (
+            self.candidate is not None
+            and self.candidate.policy_version == self.engine.policy_version
+        ):
+            self.candidate = None
+            await self._store.set_shadow_candidate(None, actor)
+
+    async def _refresh_active(self) -> bool:
         active = await self._store.get_active_policy()
         if (
             active is None
@@ -122,6 +180,7 @@ class PolicyRuntime:
         stored = await self._store.publish_policy(pv, parent)
         self.engine = engine
         self._failed = None
+        await self._candidate_became_active(author)
         return stored, locked
 
     async def activate(
@@ -137,4 +196,5 @@ class PolicyRuntime:
         result = await self._store.activate_policy(version, expected_active, actor)
         self.engine = engine
         self._failed = None
+        await self._candidate_became_active(actor)
         return result

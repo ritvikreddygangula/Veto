@@ -37,7 +37,9 @@ async def served(request: pytest.FixtureRequest) -> AsyncIterator[tuple[httpx.As
         store = PostgresStore(URL)
         await store.open()
         async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-            await conn.execute("TRUNCATE calls, runs, policy_activations, policy_versions")
+            await conn.execute(
+                "TRUNCATE calls, runs, policy_activations, shadow_candidates, policy_versions"
+            )
     engine = Engine.from_policy_set(load_policies("policies"))
     app = create_app(engine, store, admin_token="tok", policy_poll_seconds=0)
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
@@ -77,7 +79,9 @@ async def test_a_second_server_on_the_same_database_follows() -> None:
     await one.open()
     await two.open()
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs, policy_activations, policy_versions")
+        await conn.execute(
+            "TRUNCATE calls, runs, policy_activations, shadow_candidates, policy_versions"
+        )
     engine = Engine.from_policy_set(load_policies("policies"))
     try:
         first, second = PolicyRuntime(engine, one), PolicyRuntime(engine, two)

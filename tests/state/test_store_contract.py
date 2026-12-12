@@ -881,3 +881,33 @@ async def test_feedback_keeps_the_context(make_store: StoreFactory) -> None:
     await store.decide_approval(held.call_id, "approved", "dana", "ok", entry)
     (row,) = await store.list_feedback()
     assert row.entry.context == CLAIM
+
+
+# --- shadow candidate: one stored version evaluated next to the active one (D-043) ---
+
+
+async def test_no_candidate_until_one_is_set(make_store: StoreFactory) -> None:
+    store = await make_store()
+    assert await store.get_shadow_candidate() is None
+
+
+async def test_set_then_clear_the_candidate(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.publish_policy(_pv("a"), None)
+    two = await store.publish_policy(_pv("b"), one.version)
+    got = await store.set_shadow_candidate(one.version, "dana")
+    assert (got.version, got.actor) == (one.version, "dana")
+    assert await store.get_shadow_candidate() == got
+    cleared = await store.set_shadow_candidate(None, "eli")
+    assert cleared.version is None and cleared.actor == "eli"
+    assert (await store.get_shadow_candidate()) == cleared
+    again = await store.set_shadow_candidate(two.version, "dana")
+    assert (await store.get_shadow_candidate()) == again
+
+
+async def test_a_candidate_must_be_a_stored_version(make_store: StoreFactory) -> None:
+    store = await make_store()
+    await store.publish_policy(_pv("a"), None)
+    with pytest.raises(NotFoundError):
+        await store.set_shadow_candidate(_pv("zzz").version, "dana")
+    assert await store.get_shadow_candidate() is None

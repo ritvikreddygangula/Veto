@@ -24,6 +24,7 @@ from veto.api.models import (
     CheckRequest,
     PublishRequest,
     ResultRequest,
+    ShadowRequest,
     approval_json,
     call_json,
     call_status_json,
@@ -278,5 +279,28 @@ def create_app(
             raise policy_error(exc) from None
         request.state.log_fields = {"policy_version": stored.version, "author": body.actor}
         return JSONResponse(version_json(stored))
+
+    @app.get("/v1/shadow", dependencies=admin)
+    async def get_shadow() -> JSONResponse:
+        with store_errors():
+            await runtime.sync()
+        cand = runtime.candidate
+        return JSONResponse(
+            {
+                "candidate": None if cand is None else cand.policy_version,
+                "active": runtime.engine.policy_version,
+            }
+        )
+
+    @app.post("/v1/shadow", dependencies=admin)
+    async def set_shadow(request: Request) -> JSONResponse:
+        body = await parse_body(request, ShadowRequest)
+        try:
+            with store_errors():
+                row = await runtime.set_candidate(body.version, body.actor)
+        except PublishError as exc:
+            raise policy_error(exc) from None
+        request.state.log_fields = {"candidate": row.version, "author": body.actor}
+        return JSONResponse({"candidate": row.version})
 
     return app

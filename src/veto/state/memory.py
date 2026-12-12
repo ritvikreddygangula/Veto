@@ -22,6 +22,7 @@ from veto.state.base import (
     Outcome,
     PolicyVersion,
     RunView,
+    ShadowCandidate,
     check_pending,
     check_reportable,
     json_equal,
@@ -60,6 +61,7 @@ class MemoryStore:
         self._versions: dict[str, PolicyVersion] = {}
         self._activations: list[Activation] = []
         self._policy_lock = asyncio.Lock()
+        self._shadow_sets: list[ShadowCandidate] = []
 
     def _lock(self, run_id: str) -> asyncio.Lock:
         return self._locks.setdefault(run_id, asyncio.Lock())
@@ -226,6 +228,17 @@ class MemoryStore:
 
     async def list_activations(self, limit: int = 100) -> list[Activation]:
         return list(reversed(self._activations))[:limit]
+
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        async with self._policy_lock:
+            if version is not None and version not in self._versions:
+                raise NotFoundError(f"policy version {version} not found")
+            row = ShadowCandidate(version, actor, self._clock())
+            self._shadow_sets.append(row)
+            return row
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        return self._shadow_sets[-1] if self._shadow_sets else None
 
     async def list_pending(self, limit: int = 100) -> list[CallRecord]:
         pending = [

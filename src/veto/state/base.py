@@ -87,6 +87,15 @@ class Activation:
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowCandidate:
+    """One row of the candidate slot. `version` is None when the slot was cleared (D-043)."""
+
+    version: str | None
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class RunView:
     run_id: str
     agent_id: str
@@ -177,6 +186,15 @@ class Store(Protocol):
 
     async def list_activations(self, limit: int = 100) -> list[Activation]:
         """Newest first."""
+        ...
+
+    async def set_shadow_candidate(self, version: str | None, actor: str) -> ShadowCandidate:
+        """Make a stored version the shadow candidate, or clear the slot with None.
+        NotFoundError if the version is unknown."""
+        ...
+
+    async def get_shadow_candidate(self) -> ShadowCandidate | None:
+        """The newest slot row, or None if the slot was never touched."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...
