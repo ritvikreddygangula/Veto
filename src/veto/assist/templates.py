@@ -258,6 +258,9 @@ def parse_sentence(text: str) -> TemplateMatch | None:
     return TemplateMatch(template, numbers)
 
 
+_HINTS = {"domain": "example.com", "limit": "500", "field": "amount", "tool": "issue_refund"}
+
+
 def validate_values(template: Template, values: dict[str, str]) -> dict[str, str]:
     """Check every value; anything else never reaches a CEL string. Raises DraftError."""
     known = {f.name for f in template.fields}
@@ -271,8 +274,7 @@ def validate_values(template: Template, values: dict[str, str]) -> dict[str, str
         raw = values.get(f.name, f.default)
         if raw is None:
             raise DraftError(
-                f"{template.name} needs a {f.name}: add --set {f.name}=<value> (for example, "
-                f"{template.example!r})"
+                f"{template.name} needs a {f.name}: add --set {f.name}={_HINTS[f.name]}"
             )
         out[f.name] = _check(template, f.name, raw)
     return out

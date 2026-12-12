@@ -89,7 +89,7 @@ def test_write_cases_writes_traces_that_load(tmp_path: Path) -> None:
 def test_a_missing_value_exits_2_and_names_the_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert _draft(SENTENCE) == 2
     err = capsys.readouterr().err
-    assert "--set domain=" in err
+    assert "--set domain=example.com" in err
 
 
 def test_a_sentence_no_template_fits_exits_2_and_lists_the_templates(

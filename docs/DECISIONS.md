@@ -222,3 +222,29 @@ Chosen: approving changes only that call's `status` to `approved` (or `denied`) 
 Reason: this keeps approval separate from policy: nothing learns from it yet. Cost: a person who wants "always allow refunds like this" cannot say so; that is the next feature (scope on a decision).
 Revisit when: decisions carry a scope.
 
+
+## D-030: Doctor reads traces, and optionally the stored calls   (2026-12-12, rule assistant)
+Context: a rule that never fires, errors, or is always overruled is invisible until someone looks. The doctor needs calls to look at.
+Options: traces only; the database only; both.
+Chosen: `veto rules doctor --traces` (default `./testdata/traces`) works offline. `--database-url` (env `VETO_DATABASE_URL`) also reads the stored calls through the new `Store.list_calls`, and only that source can show a rule people always approve. A rule whose tools never appear in the sample is reported as "no traffic", not as dead. An empty sample is an error.
+Reason: the common case is a laptop with trace files, and a thin sample must not cry wolf. Cost: replaying stored calls treats every allowed call as `succeeded`, so a failed lookup is not reproduced (the trace format's known limit), and the doctor's "errors" and "overruled" findings on stored calls can differ a little from what happened live.
+Revisit when: stored calls keep their results and history.
+
+## D-031: Only an erroring rule gets a fix, and only one that changes nothing   (2026-12-12, rule assistant)
+Context: the doctor can explain four kinds of finding. Fixing them is different: deleting or loosening a rule is a decision about risk, and that is a person's.
+Chosen: only "errors at runtime" comes with a fix: `!has(call.args.X) || (<expr>)` for a rule with `on_error: violate`, which makes explicit what the rule already did. It is shown only when the gate (`veto.assist.gate`) finds no decision change on the sample. Dead, overruled and always-approved rules get an explanation and no fix.
+Reason: a fix that cannot change behavior cannot make Veto less safe. Cost: the doctor leaves the most useful edits (delete a dead rule, tighten an overruled one) to the person.
+Revisit when: feedback (feature 3) says which rules people overrule on purpose.
+
+## D-032: `veto test --suggest` is a bounded search, not a model   (2026-12-12, rule assistant)
+Context: after a replay with mismatches, people want the rule edit that fixes them.
+Options: ask a model for CEL; search small edits.
+Chosen: for a group of misses it ORs one clause (a comparison of a numeric argument with a value seen in the traces, `has(arg)`, or an argument equal to a string seen in the traces) into one rule of the right effect, or ANDs a negated clause into one `require_approval` rule for false holds. A candidate is kept only if it fixes at least one miss and the gate shows nothing else changes. It never loosens a `block` rule to fix a false block. The search stops after 2000 candidates and says so. On the pre-fix starter the refund group is fixed 9 of 9 in about 1.3 s, and many groups get "no fix found" (for example the email probes: 8 of 14 get a `has(call.args.bcc)` clause, which looks overfit and is flagged).
+Reason: every answer is checked against every labeled call, which a model's CEL is not, and the labels come from people. Cost: it finds only small edits, and a clause that fits your traces may not fit calls they do not cover.
+Revisit when: feedback labels give far more data to check against.
+
+## D-033: `veto rules draft` has three templates; a model may only choose among them   (2026-12-12, rule assistant)
+Context: "write a rule from a sentence" is the roadmap's feature 2. A free-form CEL generator would also write its own test cases, and labels the model invented prove nothing (`future_plans.md`, section 3).
+Chosen: three templates (email domain allowlist, amount cap, amount needs approval), picked by keywords. A sentence that fits two equally, or none, is refused with the choices listed; it never guesses. Values the sentence lacks come from `--set` (`--set domain=example.com`), and every value is validated before it reaches a CEL string. Each template generates labeled cases; the draft is shown only with `gate: own cases 13/13 pass, existing traces 488 steps, 0 decisions change`. Nothing is written without `--write-rule` (appended as text so comments survive, through a temp file and `os.replace`, refusing a duplicate id or a file the loader would not accept) or `--write-cases`. `--llm` (off by default; `VETO_ASSIST_LLM_URL`, `VETO_ASSIST_LLM_MODEL`, `VETO_ASSIST_LLM_KEY`) lets a chat endpoint pick the template and fill field values from the sentence. Only the sentence is sent, its answer must be one exact JSON shape whose values pass the same checks as `--set`, and any other answer falls back to the keyword match.
+Reason: a person can read the whole draft and its cases in a minute, and the model cannot make a rule Veto has not already allowed. Cost: three templates cover few sentences; most get "no template fits".
+Revisit when: more templates are needed (add one, with its cases), or feedback gives labeled data for a free-form path.
