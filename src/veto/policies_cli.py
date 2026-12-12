@@ -88,7 +88,7 @@ def _local_body(path: str) -> dict[str, Any]:
 
 
 def _get(c: httpx.Client, path: str) -> dict[str, Any] | None:
-    return approvals_cli._json(c.get(path))
+    return approvals_cli._json(c.get(path), "veto policies")
 
 
 def _url(version: str) -> str:
@@ -152,7 +152,8 @@ def _publish(c: httpx.Client, body: dict[str, Any], author: str, parent: str | N
             return _fail("no version is active yet; the server seeds one when it starts", 1)
         print(f"publishing over {parent}")
     data = approvals_cli._json(
-        c.post("/v1/policies", json={**body, "author": author, "parent": parent})
+        c.post("/v1/policies", json={**body, "author": author, "parent": parent}),
+        "veto policies",
     )
     if data is None:
         return 1
@@ -163,7 +164,9 @@ def _publish(c: httpx.Client, body: dict[str, Any], author: str, parent: str | N
 
 
 def _rollback(c: httpx.Client, version: str, actor: str) -> int:
-    data = approvals_cli._json(c.post(_url(version) + "/activate", json={"actor": actor}))
+    data = approvals_cli._json(
+        c.post(_url(version) + "/activate", json={"actor": actor}), "veto policies"
+    )
     if data is None:
         return 1
     print(f"active is now {data['version']}")

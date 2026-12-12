@@ -219,3 +219,13 @@ def test_no_admin_token_exits_2_without_a_request(
     seen = _serve(monkeypatch, {})
     assert main(["policies", "list"]) == 2
     assert seen == [] and "VETO_ADMIN_TOKEN" in capsys.readouterr().err
+
+
+def test_errors_are_prefixed_with_the_command_that_failed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _serve(monkeypatch, {})
+    assert main(["policies", "rollback", "sha256:nope"]) == 1
+    assert capsys.readouterr().err.startswith("veto policies: 404")
+    assert main(["feedback", "list"]) == 1
+    assert capsys.readouterr().err.startswith("veto feedback: 404")

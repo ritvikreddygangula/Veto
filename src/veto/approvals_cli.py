@@ -134,7 +134,7 @@ def _intent(args: argparse.Namespace) -> dict[str, Any]:
     return body
 
 
-def _json(resp: httpx.Response) -> dict[str, Any] | None:
+def _json(resp: httpx.Response, prog: str = "veto approvals") -> dict[str, Any] | None:
     """The body as an object, or None after printing why it is not one."""
     if resp.status_code >= 400:
         code, message = f"http_{resp.status_code}", resp.reason_phrase
@@ -143,14 +143,14 @@ def _json(resp: httpx.Response) -> dict[str, Any] | None:
             code, message = str(err["code"]), str(err["message"])
         except (ValueError, KeyError, TypeError):
             pass
-        print(f"veto approvals: {resp.status_code} {code}: {message}", file=sys.stderr)
+        print(f"{prog}: {resp.status_code} {code}: {message}", file=sys.stderr)
         return None
     try:
         data = resp.json()
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        print("veto approvals: unexpected answer from the server (not JSON)", file=sys.stderr)
+        print(f"{prog}: unexpected answer from the server (not JSON)", file=sys.stderr)
         return None
     return data
 

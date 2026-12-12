@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 3 of 8, `feat/approval-feedback`, built and checked, waiting for you to push and merge. Features 1 and 2 are merged (PR #14, #15). The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
-- **Current branch:** `feat/approval-feedback` (not pushed).
-- **Next step:** after you merge, feature 4, `feat/policy-versions`: write its plan with superpowers:writing-plans and wait for your OK. No SDK change in this feature, so nothing to publish.
-- **Blocked on:** nothing for approval feedback. The Cloudflare secrets (item 6) for the product page.
+- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 4 of 8, `feat/policy-versions`, built and checked, waiting for you to push and merge. Features 1 to 3 are merged (PR #14, #15, #16). The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
+- **Current branch:** `feat/policy-versions` (not pushed).
+- **Next step:** after you merge, feature 5, `feat/trusted-context`: write its plan with superpowers:writing-plans and wait for your OK. No SDK change in this feature, so nothing to publish.
+- **Blocked on:** nothing for rule versions. The Cloudflare secrets (item 6) for the product page.
 
 ## Release checklist (yours)
 
@@ -591,4 +591,30 @@ Only real measurements, with the command, date and hardware.
 - `feat/approval-feedback` is merged (PR #16). Branched `feat/policy-versions` off main (a3620b0). Wrote `docs/superpowers/plans/2026-12-13-policy-versions.md`: 5 tasks (locked rules, text parsing and diff; stores and migration 004; the live runtime and API; `veto policies`; docs and end-to-end check).
 - Decisions proposed, waiting for your OK (D-037 to D-040 in the plan): a version id is the loader's hash and the stored content is canonical YAML; once the store has an active version it beats the files on restart (so a rollback is never silently undone); publish and rollback are optimistic (a stale parent is 409) with the CLI defaulting the parent to the active version; other servers follow by polling every 3 s instead of LISTEN/NOTIFY; empty rule sets are refused; `locked: true` is enforced for a learner publish path that no learner uses yet.
 - No code written yet. The plan and this entry are uncommitted until you approve.
+
+### 2026-12-13: Versioned rules (`feat/policy-versions`)
+
+- Built, in plan order (`docs/superpowers/plans/2026-12-13-policy-versions.md`):
+  - `Policy.locked`, `parse_policies(text)`, round-trip through `dump_policies`, `diff_policies` and `locked_changes`
+  - migration 004 (`policy_versions`, `policy_activations`) and `publish_policy`, `activate_policy`, `get_active_policy`, `get_policy_version`, `list_policy_versions`, `list_activations` in both stores, one contract suite on both, compare-and-switch under one lock (an advisory lock in Postgres)
+  - `PolicyRuntime`: compile first, store, then swap one reference; seed on start; follow the store by polling; a stored version that does not compile is skipped, never served
+  - `POST /v1/policies`, `GET /v1/policies/versions`, `GET /v1/policies/{version}`, `POST /v1/policies/{version}/activate` (admin); `GET /v1/policies` now shows `locked`
+  - `veto policies list|diff|publish|rollback`, `VETO_POLICY_POLL` (default `3s`, `0` off)
+  - decisions D-037 to D-040
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 1211 passed and 14 skipped, 135 SDK tests passed, with a throwaway Postgres 18 on port 54329. `make validate replay`: 488 steps, 0 mismatches.
+  - A real run, two `veto serve` processes on one Postgres with `VETO_POLICY_POLL=1s`, driven by the CLI and curl:
+    - both allowed `delete_account` under the seed version `sha256:0d2415bf0382`
+    - a publish through :18101 (`veto policies publish`, a locked blocking rule, version `sha256:e76243425d98`): after 2.5 s both servers blocked it and reported the new version
+    - `veto policies diff` showed the six starter rules removed and `no-delete` added
+    - a rollback through :18102: after 2.5 s both servers allowed it again under `sha256:0d2415bf0382`
+    - roll forward, then restart :18102 with the old files on disk: it served `sha256:e76243425d98` and logged "the rules on disk differ from the active stored version"
+    - the stored calls were untouched (7 rows)
+  - The first run of that script mis-parsed a version id from `list`; a second run with the id taken properly gave the output above. Its "stale parent" step used the already-active content, which is a no-op by design (D-039), so the 409 is proven by tests (`test_a_stale_parent_is_409_and_changes_nothing`, two concurrent publishes, both stores), not by that run.
+- Found and fixed on the way: `veto policies` and `veto feedback` printed errors with a `veto approvals:` prefix (a test failed first). A YAML fixture with `message: no` loaded as the boolean false (my fixture, not the loader).
+- Differences from the plan: none beyond small ones recorded in the ledger. `GET /v1/policies` gained `locked`, and `Engine` gained a `slow_eval_warn_ms` property so a swap keeps the setting.
+- Limits you should know: the CLI's default `--parent` is the version active now, so it gives no stale protection unless you pass `--parent` (D-039); servers can disagree for up to one poll interval after a publish; `author` is as typed (D-027); the `locked` guard is enforced for a learner path that does not exist yet; empty rule sets cannot be published.
+- Breaking, on purpose: after the first start on a database, editing the files and restarting changes nothing; publish instead (D-038). The memory store still starts from the files every time.
+- Not done, by design: shadow testing on versions (feature 6), suggestions (feature 7), auto-activation (feature 8), version names or messages, LISTEN/NOTIFY.
+- Your steps: push `feat/policy-versions`, open the PR and merge it. To try it: `make run` in one terminal, then `uv run veto policies list` with `VETO_ADMIN_TOKEN` set; on Postgres, start two servers and publish through one.
 

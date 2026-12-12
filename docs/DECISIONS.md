@@ -267,3 +267,27 @@ Context: copying every argument of every decision into a second table is a priva
 Chosen: `VETO_FEEDBACK_REDACT` is a comma-separated list of dotted paths into the arguments (`card.number,customer.email`). A matching key is removed before the row is built, through lists too (every element). A malformed path stops `veto serve` with exit 2. Retention is `veto feedback purge --older-than-days N` (or `VETO_FEEDBACK_RETENTION_DAYS`), run from cron against the same Postgres database; N must be at least 1. There is no background job in the server.
 Reason: a purge you run is one you can see and test. Cost: a path you forget to list is stored; the free-text `reason` is not scanned, so admins must not put secrets in it; the in-memory store has nothing to purge from outside the server process.
 Revisit when: argument schemas exist that can say which fields are sensitive.
+
+## D-037: A rule-set version is the loader's hash, stored as canonical YAML   (2026-12-13, policy versions)
+Context: rules must be publishable, listable and reversible, and a check's `policy_version` must name a set that can be fetched.
+Chosen: a version's id is the hash the loader already computes (`sha256:` plus 12 hex): for the starter files it is the id `veto validate` prints, for published text it is the hash of that text. The stored content is `dump_policies` output, and loading it back gives the same rules (round-trip tests on the starter, the planted fixture and awkward text). Versions are never edited. Publishing text whose id already exists reactivates that row and leaves its content, author and time alone. `locked: true` is an optional rule key; `locked_changes(old, new)` lists locked rules a new set removes, alters or unlocks.
+Reason: ids match what people already see, and nothing can drift between what was decided and what is stored. Cost: two texts with the same rules but different bytes are two versions; an id is not a counter.
+Revisit when: versions need names or messages.
+
+## D-038: Once the store has an active version, it beats the files   (2026-12-13, policy versions)
+Context: `veto serve --policies DIR` loads files at start. With published versions, a restart that reloaded old files would silently undo a rollback or another admin's publish.
+Chosen: if the store has no active version, the files are published as the first (author `seed`). If it has one, the store's version is served and a warning says the files on disk differ. The memory store forgets everything on restart, so it always starts from the files.
+Reason: a rollback must survive a restart. Cost: editing files and restarting changes nothing once a store holds a version; you publish (`veto policies publish DIR`).
+Revisit when: files should be a deploy-time source of truth (a CI step could publish them).
+
+## D-039: Publish and rollback are optimistic; the CLI defaults the parent   (2026-12-13, policy versions)
+Context: two admins can start from the same version.
+Chosen: `POST /v1/policies` takes the rule set as YAML text, an `author` (recorded as typed, like the reviewer in D-027) and the `parent` it was based on. A stale parent is 409 and changes nothing; so is a stale `expected_active` on `POST /v1/policies/{version}/activate`. Publishing the active version again is a no-op (checked before the parent, so a double submit is not an error). Everything is compiled before it is stored; a set that does not compile, is empty or has a duplicate id is `400 invalid_policies` and nothing changes. `veto policies publish` defaults `--parent` to the version active now and prints it, so one admin needs no flag and a second admin who wants the protection passes the version they started from.
+Reason: no lock a person can forget to release, and no half-applied rules. Cost: the CLI default gives no stale protection unless you pass `--parent`; empty sets cannot be published.
+Revisit when: admins have their own identities, and a publish can be tied to a reviewer.
+
+## D-040: Other servers follow by polling   (2026-12-13, policy versions)
+Context: several servers on one Postgres must serve the same rules within seconds.
+Chosen: every `VETO_POLICY_POLL` (default `3s`, `0` off) each server reads the active version and swaps if it differs. A stored version that does not compile is logged once and skipped until the active id changes, and the server keeps serving what it has. Each check reads the live engine once, so it decides and reports on one rule set. LISTEN/NOTIFY is not used.
+Reason: polling needs no extra connection and no failure mode of its own. Cost: up to one interval of disagreement between servers after a publish.
+Revisit when: sub-second propagation matters.
