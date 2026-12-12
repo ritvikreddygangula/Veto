@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import socket
 import subprocess
@@ -22,8 +23,26 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
+ADMIN_TOKEN = "chat-test-admin-token"
+
+
+@pytest.fixture(scope="module")
+def admin_token() -> str:
+    return ADMIN_TOKEN
+
+
 @pytest.fixture(scope="module")
 def veto_url() -> Iterator[str]:
+    yield from _serve({})
+
+
+@pytest.fixture(scope="module")
+def veto_admin_url() -> Iterator[str]:
+    """A `veto serve` that has an admin token, so held calls can be approved."""
+    yield from _serve({"VETO_ADMIN_TOKEN": ADMIN_TOKEN})
+
+
+def _serve(extra_env: dict[str, str]) -> Iterator[str]:
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
     cmd = [sys.executable, "-m", "veto.cli", "serve", "--addr", f"127.0.0.1:{port}"]
@@ -31,6 +50,7 @@ def veto_url() -> Iterator[str]:
         [*cmd, "--policies", str(REPO / "policies")],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env={**os.environ, **extra_env},
     )
     try:
         deadline = time.monotonic() + 15

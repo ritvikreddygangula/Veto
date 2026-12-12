@@ -8,6 +8,9 @@ one order, A-1001, total 40.0. Nothing real is sent or refunded.
 
 Config (environment): LLM_BASE_URL (required), LLM_MODEL (default qwen2.5:7b), LLM_API_KEY
 (optional), VETO_URL (default http://127.0.0.1:8080). NO_COLOR turns colors off.
+CHAT_APPROVAL_WAIT is how many seconds a held refund waits for a person (default 120, 0 means
+do not wait). Start the server with VETO_ADMIN_TOKEN set, then in another terminal run
+`veto approvals approve <call_id>` (or `deny`) with the same token to answer it.
 
 After every reply it prints what Veto decided for each tool call, and, under the model's
 reply, a `veto>` line for every call Veto blocked or held. That line comes from Veto's record,
@@ -43,6 +46,7 @@ STOPPED = {
     "block": "Veto blocked {tool}",
     "require_approval": "Veto is holding {tool} for approval",
 }
+DEFAULT_APPROVAL_WAIT = 120.0
 
 
 class Style:
@@ -61,13 +65,32 @@ class Style:
 class Chat:
     """One conversation and its Veto run."""
 
-    def __init__(self, model: d.Model, veto: Veto, http: httpx.Client, style: Style) -> None:
+    def __init__(
+        self,
+        model: d.Model,
+        veto: Veto,
+        http: httpx.Client,
+        style: Style,
+        approval_wait: float = 0.0,
+    ) -> None:
         self.model, self.veto, self.http, self.s = model, veto, http, style
+        self.approval_wait = approval_wait
         self.reset()
+
+    def announce_wait(self, call_id: str, tool: str) -> None:
+        print(
+            f"  {self.s.decision['require_approval']}waiting for approval: {tool}{self.s.reset}"
+            f"  {self.s.dim}run: veto approvals approve {call_id}   (or deny){self.s.reset}",
+            flush=True,
+        )
 
     def reset(self) -> None:
         self.run: Run = self.veto.start_run()
-        self.tools = d.make_tools(self.run)
+        self.tools = d.make_tools(
+            self.run,
+            wait_for_approval=self.approval_wait or None,
+            on_pending=self.announce_wait,
+        )
         self.messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
         self.seen = 0
         print(f"{self.s.dim}veto run {self.run.run_id}{self.s.reset}", flush=True)
@@ -135,9 +158,11 @@ class Chat:
         for c in new:
             color = self.s.decision.get(c["decision"], "")
             args = json.dumps(c["args"], sort_keys=True)
+            verdict = "denied" if c["status"] == "denied" else "approved"  # a run call was approved
+            by = f" [{verdict} by {c['reviewer']}]" if c.get("reviewer") else ""
             print(
                 f"  {color}{self.s.bold}veto #{c['seq']} {c['decision']}{self.s.reset} "
-                f"{c['tool']}({args}) {self.s.dim}{c['latency_us']} µs{self.s.reset}",
+                f"{c['tool']}({args}){by} {self.s.dim}{c['latency_us']} µs{self.s.reset}",
                 flush=True,
             )
             for v in c["violations"]:
@@ -147,7 +172,15 @@ class Chat:
     def show_stopped(self, new: list[dict[str, Any]]) -> None:
         """Veto's own account of what it stopped, for the user, whatever the model said."""
         for c in new:
-            if c["decision"] not in STOPPED:
+            if c["decision"] not in STOPPED or c["status"] in ("approved", "succeeded", "failed"):
+                continue  # a person let it through, so there is nothing to report as stopped
+            if c["status"] == "denied":
+                said = f": {c['review_reason']}" if c.get("review_reason") else "."
+                color = self.s.decision["block"]
+                print(
+                    f"{color}{self.s.bold}veto>{self.s.reset} A reviewer denied {c['tool']}{said}",
+                    flush=True,
+                )
                 continue
             why = " ".join(v["message"] for v in c["violations"]) or "No reason given."
             color = self.s.decision[c["decision"]]
@@ -175,6 +208,13 @@ def main(
     if not base_url:
         print("chat: set LLM_BASE_URL (e.g. http://localhost:11434/v1)", file=sys.stderr)
         return 1
+    try:
+        approval_wait = float(os.environ.get("CHAT_APPROVAL_WAIT") or DEFAULT_APPROVAL_WAIT)
+        if not 0 <= approval_wait < float("inf"):
+            raise ValueError
+    except ValueError:
+        print("chat: CHAT_APPROVAL_WAIT must be a number of seconds, 0 or more", file=sys.stderr)
+        return 1
     veto_url = os.environ.get("VETO_URL", d.DEFAULT_VETO_URL)
     model_name = os.environ.get("LLM_MODEL") or d.DEFAULT_MODEL
     style = Style(sys.stdout.isatty() and not os.environ.get("NO_COLOR"))
@@ -183,7 +223,7 @@ def main(
         Veto(veto_url, agent_id="chat", timeout=5.0) as veto,
         httpx.Client(base_url=veto_url, timeout=5.0) as http,
     ):
-        chat = Chat(model, veto, http, style)
+        chat = Chat(model, veto, http, style, approval_wait)
         print(f"{style.dim}model {model_name}   {COMMANDS}{style.reset}\n", flush=True)
         try:
             while True:
