@@ -21,7 +21,10 @@ from veto.state.base import (
     ConflictError,
     Decide,
     NotFoundError,
+    Outcome,
     RunView,
+    check_pending,
+    check_reportable,
     run_state_from,
     status_for,
     utc_now,
@@ -30,7 +33,7 @@ from veto.state.migrate import migrate
 
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
-    " idempotency_key, latency_us, created_at, reported_at"
+    " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at"
 )
 
 
@@ -155,7 +158,8 @@ class PostgresStore:
             )
             await conn.execute(
                 f"INSERT INTO calls ({_CALL_COLUMNS})"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+                " NULL, NULL, NULL)",
                 (
                     record.call_id,
                     record.run_id,
@@ -184,14 +188,54 @@ class PostgresStore:
             if row is None:
                 raise NotFoundError(f"call {call_id} not found")
             decision, current = row
-            if decision != "allow":
-                raise ConflictError("call was not allowed")
-            if current != "allowed":
-                raise ConflictError("result already reported")
+            check_reportable(decision, current)
             await conn.execute(
                 "UPDATE calls SET status = %s, result = %s, reported_at = %s WHERE call_id = %s",
                 (status, Jsonb(result), self._clock(), call_id),
             )
+
+    async def decide_approval(
+        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+    ) -> CallRecord:
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = await conn.execute("SELECT run_id FROM calls WHERE call_id = %s", (call_id,))
+            found = await cur.fetchone()
+            if found is None:
+                raise NotFoundError(f"call {call_id} not found")
+            # Lock the run first, as check does, so a decision and a check on one run
+            # serialize and the check sees either the old status or the new one.
+            await _lock_run(conn, found[0])
+            cur = await conn.execute(
+                "SELECT status FROM calls WHERE call_id = %s FOR UPDATE", (call_id,)
+            )
+            row = await cur.fetchone()
+            assert row is not None
+            check_pending(row[0])
+            cur = await conn.execute(
+                "UPDATE calls SET status = %s, reviewer = %s, review_reason = %s,"
+                f" reviewed_at = %s WHERE call_id = %s RETURNING {_CALL_COLUMNS}",
+                (outcome, reviewer, reason, self._clock(), call_id),
+            )
+            return _record(await _one(cur))
+
+    async def list_pending(self, limit: int = 100) -> list[CallRecord]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE status = 'pending_approval'"
+                " ORDER BY created_at, call_id LIMIT %s",
+                (limit,),
+            )
+            return [_record(row) for row in await cur.fetchall()]
+
+    async def get_call(self, call_id: str) -> CallRecord:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls WHERE call_id = %s", (call_id,)
+            )
+            row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"call {call_id} not found")
+        return _record(row)
 
     async def get_run(self, run_id: str) -> RunView:
         async with self._pool.connection() as conn:
@@ -207,6 +251,12 @@ class PostgresStore:
             calls = [_record(row) for row in await cur.fetchall()]
         agent_id, started_at = run
         return RunView(run_id, agent_id, _utc(started_at), calls)
+
+
+async def _one(cur: psycopg.AsyncCursor[Any]) -> Sequence[Any]:
+    row = await cur.fetchone()
+    assert row is not None
+    return tuple(row)
 
 
 async def _lock_run(conn: psycopg.AsyncConnection[Any], run_id: str) -> tuple[str, datetime] | None:
@@ -242,6 +292,9 @@ def _record(row: Sequence[Any]) -> CallRecord:
         latency_us,
         created_at,
         reported_at,
+        reviewer,
+        review_reason,
+        reviewed_at,
     ) = row
     return CallRecord(
         call_id=call_id,
@@ -258,4 +311,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         latency_us=latency_us,
         created_at=_utc(created_at),
         reported_at=None if reported_at is None else _utc(reported_at),
+        reviewer=reviewer,
+        review_reason=review_reason,
+        reviewed_at=None if reviewed_at is None else _utc(reviewed_at),
     )

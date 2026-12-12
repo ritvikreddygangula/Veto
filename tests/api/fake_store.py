@@ -15,7 +15,10 @@ from veto.state.base import (
     ConflictError,
     Decide,
     NotFoundError,
+    Outcome,
     RunView,
+    check_pending,
+    check_reportable,
     run_state_from,
     status_for,
     utc_now,
@@ -79,14 +82,37 @@ class FakeStore:
             rec = self._calls.get(call_id)
             if rec is None:
                 raise NotFoundError(f"call {call_id} not found")
-            if rec.decision != "allow":
-                raise ConflictError(f"call was {rec.decision}, so it never ran")
-            if rec.reported_at is not None:
-                raise ConflictError("a result was already reported for this call")
+            check_reportable(rec.decision, rec.status)
             new = replace(rec, status=status, result=result, reported_at=utc_now())
             run = self._runs[rec.run_id]
             run.calls[rec.seq - 1] = new
             self._calls[call_id] = new
+
+    async def decide_approval(
+        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+    ) -> CallRecord:
+        async with self._lock:
+            rec = self._calls.get(call_id)
+            if rec is None:
+                raise NotFoundError(f"call {call_id} not found")
+            check_pending(rec.status)
+            new = replace(
+                rec, status=outcome, reviewer=reviewer, review_reason=reason, reviewed_at=utc_now()
+            )
+            self._runs[rec.run_id].calls[rec.seq - 1] = new
+            self._calls[call_id] = new
+            return new
+
+    async def list_pending(self, limit: int = 100) -> list[CallRecord]:
+        pending = [r for r in self._calls.values() if r.status == "pending_approval"]
+        pending.sort(key=lambda r: (r.created_at, r.call_id))
+        return pending[:limit]
+
+    async def get_call(self, call_id: str) -> CallRecord:
+        rec = self._calls.get(call_id)
+        if rec is None:
+            raise NotFoundError(f"call {call_id} not found")
+        return rec
 
     async def get_run(self, run_id: str) -> RunView:
         async with self._lock:

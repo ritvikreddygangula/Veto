@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from veto.engine import Attempt, Decision, HistoryEntry, RunState, Violation
 
@@ -73,6 +73,7 @@ class RunView:
 
 
 Decide = Callable[[RunState], Decided]
+Outcome = Literal["approved", "denied"]
 
 
 class Store(Protocol):
@@ -89,6 +90,22 @@ class Store(Protocol):
         ...
 
     async def report_result(self, call_id: str, status: str, result: dict[str, Any]) -> None: ...
+
+    async def decide_approval(
+        self, call_id: str, outcome: Outcome, reviewer: str, reason: str
+    ) -> CallRecord:
+        """Approve or deny a call held for approval.
+
+        Raises NotFoundError for an unknown call and ConflictError unless the call is still
+        pending approval, so of two admins deciding at once exactly one wins.
+        """
+        ...
+
+    async def list_pending(self, limit: int = 100) -> list[CallRecord]:
+        """Calls waiting for approval in every run, oldest first."""
+        ...
+
+    async def get_call(self, call_id: str) -> CallRecord: ...
 
     async def get_run(self, run_id: str) -> RunView: ...
 
@@ -137,3 +154,20 @@ def run_state_from(view: RunView) -> RunState:
         ],
         attempts=[Attempt(c.tool, c.args, c.decision, c.created_at) for c in calls],
     )
+
+
+def check_reportable(decision: str, status: str) -> None:
+    """Raise ConflictError unless a result may be reported for a call in this state.
+
+    An allowed call can report once. A held call can report only after a person approved it.
+    """
+    if status in ("allowed", "approved"):
+        return
+    if decision == "block" or status in ("pending_approval", "denied"):
+        raise ConflictError("call was not allowed")
+    raise ConflictError("result already reported")
+
+
+def check_pending(status: str) -> None:
+    if status != "pending_approval":
+        raise ConflictError("call is not pending approval")
