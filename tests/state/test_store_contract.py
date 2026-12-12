@@ -509,3 +509,42 @@ async def test_get_call_unknown_is_not_found(make_store: StoreFactory) -> None:
     store = await make_store()
     with pytest.raises(NotFoundError):
         await store.get_call("call_missing")
+
+
+# --- reading every stored call ---
+
+
+async def test_list_calls_spans_runs_oldest_first(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    a1, _ = await store.check(_inp(run_id="a", tool="t1"), _allow)
+    b1, _ = await store.check(_inp(run_id="b", tool="t2"), _allow)
+    a2, _ = await store.check(_inp(run_id="a", tool="t3"), lambda _s: _decided("block"))
+    calls = await store.list_calls()
+    assert [c.call_id for c in calls] == [a1.call_id, b1.call_id, a2.call_id]
+    assert [(c.run_id, c.seq, c.tool) for c in calls] == [
+        ("a", 1, "t1"),
+        ("b", 1, "t2"),
+        ("a", 2, "t3"),
+    ]
+    assert calls[2].decision == "block" and calls[2].violations[0].policy_id == "p1"
+
+
+async def test_list_calls_limit_keeps_the_oldest(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    first, _ = await store.check(_inp(args={"n": 1}), _allow)
+    await store.check(_inp(args={"n": 2}), _allow)
+    assert [c.call_id for c in await store.list_calls(limit=1)] == [first.call_id]
+
+
+async def test_list_calls_empty(make_store: StoreFactory) -> None:
+    store = await make_store()
+    assert await store.list_calls() == []
+
+
+async def test_list_calls_shows_reviews_and_results(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    call_id = await _pending(store)
+    await store.decide_approval(call_id, "approved", "dana", "ok")
+    await store.report_result(call_id, "succeeded", {"refund_id": "R1"})
+    (call,) = await store.list_calls()
+    assert (call.status, call.reviewer, call.result) == ("succeeded", "dana", {"refund_id": "R1"})

@@ -227,6 +227,14 @@ class PostgresStore:
             )
             return [_record(row) for row in await cur.fetchall()]
 
+    async def list_calls(self, limit: int = 100_000) -> list[CallRecord]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls ORDER BY created_at, call_id LIMIT %s",
+                (limit,),
+            )
+            return [_record(row) for row in await cur.fetchall()]
+
     async def get_call(self, call_id: str) -> CallRecord:
         async with self._pool.connection() as conn:
             cur = await conn.execute(

@@ -14,6 +14,7 @@ from veto.engine import Engine
 from veto.policy import Policy, PolicySet, build_policy_set
 from veto.replay.runner import StepOutcome, replay_sync
 from veto.replay.traces import TraceLine
+from veto.state.base import CallRecord
 
 Kind = Literal["never_matched", "errors", "overruled", "always_approved"]
 _KINDS: tuple[Kind, ...] = ("never_matched", "errors", "overruled", "always_approved")
@@ -162,8 +163,43 @@ def _overruled(p: Policy, policies: PolicySet, outcomes: list[StepOutcome]) -> F
     )
 
 
-def diagnose(policies: PolicySet, traces: list[TraceLine]) -> list[Finding]:
-    """Findings for every rule, in rule order, then kind. Raises ValueError on no traces."""
+def _always_approved(
+    p: Policy, stored: list[CallRecord], min_decisions: int, approve_rate: float
+) -> Finding | None:
+    if p.effect != "require_approval":
+        return None
+    decided = [
+        c
+        for c in stored
+        if any(v.policy_id == p.id for v in c.violations)
+        and (c.status in ("approved", "denied") or c.reviewer is not None)
+    ]
+    approved = sum(c.status != "denied" for c in decided)
+    if len(decided) < min_decisions or approved / len(decided) < approve_rate:
+        return None
+    return Finding(
+        "always_approved",
+        p.id,
+        f"{p.id} held {_calls(len(decided))} for a person, and {approved} of {len(decided)} "
+        "were approved. The rule may be broader than it needs to be: look at what the "
+        "approved calls have in common.",
+        {"approved": approved, "denied": len(decided) - approved, "decided": len(decided)},
+    )
+
+
+def diagnose(
+    policies: PolicySet,
+    traces: list[TraceLine],
+    *,
+    stored: list[CallRecord] | None = None,
+    min_decisions: int = 10,
+    approve_rate: float = 0.9,
+) -> list[Finding]:
+    """Findings for every rule, in rule order, then kind. Raises ValueError on no traces.
+
+    `stored` (calls read from a store) adds the always-approved check: a require_approval rule
+    with at least `min_decisions` person decisions and an approve share of `approve_rate`.
+    """
     outcomes = replay_rules(policies, traces)
     findings: list[Finding] = []
     for p in policies.policies:
@@ -171,6 +207,7 @@ def diagnose(policies: PolicySet, traces: list[TraceLine]) -> list[Finding]:
             _never_matched(p, outcomes),
             _errors(p, policies, traces, outcomes),
             _overruled(p, policies, outcomes),
+            _always_approved(p, stored, min_decisions, approve_rate) if stored else None,
         ):
             if finding is not None:
                 findings.append(finding)

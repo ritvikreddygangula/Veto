@@ -108,6 +108,10 @@ class FakeStore:
         pending.sort(key=lambda r: (r.created_at, r.call_id))
         return pending[:limit]
 
+    async def list_calls(self, limit: int = 100_000) -> list[CallRecord]:
+        calls = sorted(self._calls.values(), key=lambda r: (r.created_at, r.call_id))
+        return calls[:limit]
+
     async def get_call(self, call_id: str) -> CallRecord:
         rec = self._calls.get(call_id)
         if rec is None:
