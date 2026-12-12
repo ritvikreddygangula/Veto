@@ -28,11 +28,11 @@ policies:
 @pytest.fixture
 async def two() -> AsyncIterator[tuple[PolicyRuntime, PolicyRuntime, PostgresStore]]:
     assert URL
-    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs, feedback, policy_activations, policy_versions")
     stores = [PostgresStore(URL, max_size=3) for _ in range(2)]
     for s in stores:
-        await s.open()
+        await s.open()  # migrates; the tables must exist before they are truncated
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
+        await conn.execute("TRUNCATE calls, runs, feedback, policy_activations, policy_versions")
     engine = Engine.from_policy_set(load_policies("policies"))
     a, b = PolicyRuntime(engine, stores[0]), PolicyRuntime(engine, stores[1])
     await a.sync()

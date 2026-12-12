@@ -73,12 +73,12 @@ async def test_a_second_server_on_the_same_database_follows() -> None:
     from veto.state.postgres import PostgresStore
 
     assert URL
-    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
-        await conn.execute("TRUNCATE calls, runs, policy_activations, policy_versions")
-    engine = Engine.from_policy_set(load_policies("policies"))
     one, two = PostgresStore(URL), PostgresStore(URL)
     await one.open()
     await two.open()
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
+        await conn.execute("TRUNCATE calls, runs, policy_activations, policy_versions")
+    engine = Engine.from_policy_set(load_policies("policies"))
     try:
         first, second = PolicyRuntime(engine, one), PolicyRuntime(engine, two)
         await first.sync()

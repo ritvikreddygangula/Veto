@@ -140,6 +140,9 @@ def test_purge_deletes_old_feedback_and_keeps_new(capsys: pytest.CaptureFixture[
     async def seed() -> None:
         import psycopg
 
+        migrator = PostgresStore(URL)
+        await migrator.open()  # migrates; the tables must exist before they are truncated
+        await migrator.close()
         async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
             await conn.execute("TRUNCATE calls, runs, feedback")
         for run, age in (("old", 40), ("new", 10)):
