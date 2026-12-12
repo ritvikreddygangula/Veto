@@ -71,12 +71,12 @@ async def _replay_into(
     for trace in sorted(traces, key=lambda t: (t.run_id, t.step)):
         now = step_time(trace)
         clock.now = now
-        call = Call(trace.run_id, "", trace.tool, trace.args)
+        call = Call(trace.run_id, "", trace.tool, trace.args, trace.context)
 
         def decide(state: RunState, call: Call = call, now: datetime = now) -> Decided:
             return Decided(engine.evaluate(call, state, now), 0)
 
-        inp = CheckInput(trace.run_id, "", trace.tool, trace.args, None)
+        inp = CheckInput(trace.run_id, "", trace.tool, trace.args, None, trace.context)
         record, _ = await store.check(inp, decide)
         if record.decision == "allow":
             await store.report_result(record.call_id, "succeeded", trace.result)

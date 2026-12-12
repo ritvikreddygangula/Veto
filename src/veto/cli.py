@@ -170,8 +170,16 @@ def _serve(
             file=sys.stderr,
         )
         return 2
-    configure_logging()
     admin_token = os.environ.get("VETO_ADMIN_TOKEN") or None
+    context_token = os.environ.get("VETO_CONTEXT_TOKEN") or None
+    if context_token is not None and context_token == admin_token:
+        print(
+            "veto serve: VETO_CONTEXT_TOKEN and VETO_ADMIN_TOKEN must differ"
+            " (the agent-facing backend must not hold the admin token)",
+            file=sys.stderr,
+        )
+        return 2
+    configure_logging()
     if admin_token is None:
         log.warning("VETO_ADMIN_TOKEN is not set: approving or denying held calls is disabled")
     try:
@@ -212,6 +220,7 @@ def _serve(
                 engine,
                 store,
                 admin_token=admin_token,
+                context_token=context_token,
                 feedback_redact=feedback_redact,
                 policy_poll_seconds=poll_seconds,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,

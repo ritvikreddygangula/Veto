@@ -140,3 +140,23 @@ def test_learnable_is_false_only_for_this_call() -> None:
 
     assert not entry("this_call").learnable
     assert entry("category").learnable and entry("suggest").learnable
+
+
+# --- context redaction (D-042) ---
+
+
+def test_redact_context_drops_only_context_paths() -> None:
+    from veto.feedback import redact_context
+
+    context = {"claim": {"ssn": "1", "verified": True}, "card": {"number": "4"}}
+    out = redact_context(context, ["context.claim.ssn", "card.number"])
+    assert out == {"claim": {"verified": True}, "card": {"number": "4"}}
+    assert context["claim"]["ssn"] == "1"  # the original is untouched
+
+
+def test_redact_args_ignores_context_paths() -> None:
+    args = {"claim": {"ssn": "1"}, "card": {"number": "4"}}
+    assert redact_args(args, ["context.claim.ssn", "card.number"]) == {
+        "claim": {"ssn": "1"},
+        "card": {},
+    }

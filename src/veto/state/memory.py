@@ -46,6 +46,7 @@ def _copy(rec: CallRecord) -> CallRecord:
         args=copy.deepcopy(rec.args),
         violations=list(rec.violations),
         result=copy.deepcopy(rec.result),
+        context=copy.deepcopy(rec.context),
     )
 
 
@@ -94,6 +95,7 @@ class MemoryStore:
                 seq=len(run.records) + 1,
                 tool=inp.tool,
                 args=copy.deepcopy(inp.args),
+                context=copy.deepcopy(inp.context),
                 decision=decided.decision.decision,
                 violations=list(decided.decision.violations),
                 policy_version=decided.decision.policy_version,

@@ -23,6 +23,8 @@ class CheckRequest(BaseModel):
     agent_id: str = Field(default="", max_length=128)
     args: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    # Facts from the customer's backend. Needs the context token, checked by the route (D-041).
+    context: dict[str, Any] = Field(default_factory=dict)
 
 
 class ResultRequest(BaseModel):
@@ -110,6 +112,7 @@ def approval_json(rec: CallRecord) -> dict[str, Any]:
         "run_id": rec.run_id,
         "tool": rec.tool,
         "args": rec.args,
+        "context": rec.context,
         "violations": [violation_json(v) for v in rec.violations],
         "created_at": rfc3339(rec.created_at),
     }
@@ -125,6 +128,7 @@ def feedback_json(row: FeedbackRecord) -> dict[str, Any]:
         "agent_id": e.agent_id,
         "tool": e.tool,
         "args": e.args,
+        "context": e.context,
         "policy_version": e.policy_version,
         "violations": e.violations,
         "outcome": e.outcome,

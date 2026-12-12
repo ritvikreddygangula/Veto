@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -832,3 +833,51 @@ async def test_versions_touch_no_calls_or_feedback(make_store: StoreFactory) -> 
     calls = await store.list_calls()
     await store.publish_policy(_pv("a"), None)
     assert await store.list_calls() == calls and await store.list_feedback() == []
+
+
+# --- trusted context (D-041, D-042) ---
+
+CLAIM = {"claim": {"verified": True}}
+
+
+def _with_context(
+    context: dict[str, Any], run_id: str = "r1", key: str | None = None
+) -> CheckInput:
+    return CheckInput(run_id, "agent", "lookup", {}, key, context)
+
+
+async def test_context_is_stored_with_the_call(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_with_context(CLAIM), _allow)
+    assert rec.context == CLAIM
+    assert (await store.get_call(rec.call_id)).context == CLAIM
+    view = await store.get_run("r1")
+    assert view.calls[0].context == CLAIM
+
+
+async def test_a_call_without_context_has_empty_context(make_store: StoreFactory) -> None:
+    store = await make_store()
+    rec, _ = await store.check(_inp(), _allow)
+    assert rec.context == {}
+    assert (await store.get_call(rec.call_id)).context == {}
+
+
+async def test_an_idempotent_retry_with_different_context_returns_the_stored_call(
+    make_store: StoreFactory,
+) -> None:
+    store = await make_store()
+    first, _ = await store.check(_with_context(CLAIM, key="k"), _allow)
+    again, replayed = await store.check(
+        _with_context({"claim": {"verified": False}}, key="k"), _allow
+    )
+    assert replayed is True
+    assert again.call_id == first.call_id and again.context == CLAIM
+
+
+async def test_feedback_keeps_the_context(make_store: StoreFactory) -> None:
+    store = await make_store()
+    held, _ = await store.check(_with_context(CLAIM), lambda _s: _decided("require_approval"))
+    entry = replace(_entry(held.call_id), context=CLAIM)
+    await store.decide_approval(held.call_id, "approved", "dana", "ok", entry)
+    (row,) = await store.list_feedback()
+    assert row.entry.context == CLAIM

@@ -63,6 +63,7 @@ class FakeStore:
                 seq=len(run.calls) + 1,
                 tool=inp.tool,
                 args=inp.args,
+                context=inp.context,
                 decision=decided.decision.decision,
                 violations=list(decided.decision.violations),
                 policy_version=decided.decision.policy_version,

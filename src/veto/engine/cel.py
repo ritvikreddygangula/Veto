@@ -36,6 +36,7 @@ def new_env() -> CelEnv:
     return cel.NewEnv(
         variables={
             "call": string_map,
+            "context": string_map,
             "run": string_map,
             "history": cel.Type.List(string_map),
             "attempts": cel.Type.List(string_map),
@@ -238,8 +239,10 @@ def make_activation(env: CelEnv, data: Mapping[str, Any]) -> CelActivation:
         raise CelEvalError("datetime must be timezone-aware")
     try:
         _check_call(data.get("call"))
+        _check_call(data.get("context"))
         converted = {
-            k: v if k == "now" else _to_cel(v, widen_ints=k != "call") for k, v in data.items()
+            k: v if k == "now" else _to_cel(v, widen_ints=k not in ("call", "context"))
+            for k, v in data.items()
         }
         return env.Activation(converted)
     except CelEvalError:

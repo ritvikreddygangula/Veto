@@ -618,3 +618,30 @@ Only real measurements, with the command, date and hardware.
 - Not done, by design: shadow testing on versions (feature 6), suggestions (feature 7), auto-activation (feature 8), version names or messages, LISTEN/NOTIFY.
 - Your steps: push `feat/policy-versions`, open the PR and merge it. To try it: `make run` in one terminal, then `uv run veto policies list` with `VETO_ADMIN_TOKEN` set; on Postgres, start two servers and publish through one.
 
+
+### 2026-12-14: Plan for `feat/trusted-context`
+
+- `feat/policy-versions` is merged (PR #17, after fixing a CI-only failure: three Postgres tests truncated tables before the store had migrated an empty database; they now open the store first). Branched `feat/trusted-context` off main and wrote `docs/superpowers/plans/2026-12-14-trusted-context.md` (4 tasks). You approved it as written.
+
+### 2026-12-14: Trusted facts (`feat/trusted-context`)
+
+- Built, in plan order:
+  - `Call.context` and a `context` CEL variable (ints keep their type; NaN, infinity and lone surrogates fail closed); replay traces take an optional `"context"`
+  - migration 005 (`calls.context`, `feedback.context`), `CheckInput.context`, `CallRecord.context`, `FeedbackEntry.context` in both stores, `redact_context`
+  - `POST /v1/check` accepts `context` only with `X-Veto-Context-Token` = `VETO_CONTEXT_TOKEN`, else `400 untrusted_context` before anything is stored; admins see the context on approvals and feedback; agent endpoints never do
+  - `veto serve` reads `VETO_CONTEXT_TOKEN` and exits 2 if it equals the admin token
+  - decisions D-041, D-042, README "Trusted facts"
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 1255 passed, 14 skipped; 135 SDK tests passed; Postgres 18 on port 54329. State, replay and feedback tests also run against a freshly created empty database (297 passed).
+  - A real run, `veto serve` on Postgres with both tokens and `VETO_FEEDBACK_REDACT=context.claim.ssn`, driven with curl:
+    - the agent putting `verified: true` in its args: `require_approval`
+    - `context` with no token and with a wrong token: `400 untrusted_context`, same message; run `b` did not exist afterwards (404) and the database had no rows for `b` or `b2`
+    - the backend with `claim.verified: true`: `allow`; with `false`: `require_approval`
+    - the admin approval list showed the context (including the ssn); after approving, the feedback copy was `{"claim": {"verified": false}}` (ssn removed); the `calls` table kept the real context
+    - the server log held neither token
+  - The first check of "the agent's run view has no context" printed 1 because the violation message says "the claim is not verified"; the context itself is not there (`test_context_is_not_on_the_agent_endpoints` asserts the ssn is absent from it).
+- Found and fixed on the way: a test file named like another (`test_context.py`) broke collection; a CLI test using `capsys` left a log handler on a closed stream, so the token check now runs before logging is configured; the memory store's "no per-record deep copies" test allowed 4 copies and a new record now needs 5, so it allows 6 (still a fixed count, not one per stored record).
+- Differences from the plan: none beyond those. `context: null` is `400` (the field has no `None` default).
+- Limits you should know: one token for every backend, no rotation; whoever holds it can assert any fact; the stored call keeps the real context (only the feedback copy is redacted), so facts with secrets sit in the database; past calls' context is not in `history`; a path starting `context.` always means the context, never an argument named `context`; the SDK does not send context.
+- Not done, by design: SDK support, types or schemas for facts, rotating tokens, shadow testing (feature 6), suggestions from feedback (feature 7).
+- Your steps: push `feat/trusted-context`, open the PR and merge it. To try it: set `VETO_CONTEXT_TOKEN` and `VETO_ADMIN_TOKEN`, add a rule that reads `context.` and send checks from your backend with the header (README "Trusted facts").

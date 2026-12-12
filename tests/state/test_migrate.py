@@ -18,6 +18,7 @@ def test_migrations_ship_in_package() -> None:
     assert "002_approvals.sql" in names
     assert "003_feedback.sql" in names
     assert "004_policy_versions.sql" in names
+    assert "005_trusted_context.sql" in names
 
 
 async def _connect() -> psycopg.AsyncConnection:
@@ -43,6 +44,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
             "002_approvals.sql",
             "003_feedback.sql",
             "004_policy_versions.sql",
+            "005_trusted_context.sql",
         ]
         assert await migrate(conn) == []
         rows = await (await conn.execute("SELECT filename FROM schema_migrations")).fetchall()
@@ -51,6 +53,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
         ("002_approvals.sql",),
         ("003_feedback.sql",),
         ("004_policy_versions.sql",),
+        ("005_trusted_context.sql",),
     ]
 
 
@@ -95,7 +98,13 @@ async def test_concurrent_migrate_is_safe(empty_db: None) -> None:
         applied = await asyncio.gather(migrate(a), migrate(b))
     assert sorted(applied, key=len) == [
         [],
-        ["001_init.sql", "002_approvals.sql", "003_feedback.sql", "004_policy_versions.sql"],
+        [
+            "001_init.sql",
+            "002_approvals.sql",
+            "003_feedback.sql",
+            "004_policy_versions.sql",
+            "005_trusted_context.sql",
+        ],
     ]
 
 
