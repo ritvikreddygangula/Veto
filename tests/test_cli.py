@@ -144,6 +144,7 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "VETO_POLICY_POLL",
         "VETO_CONTEXT_TOKEN",
         "VETO_SUGGEST_MIN_SHADOW",
+        "VETO_AUTO_POLL",
     ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
@@ -154,6 +155,7 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "notifier": None,
         "feedback_redact": (),
         "policy_poll_seconds": 3.0,
+        "auto_poll_seconds": 30.0,
     }
 
 
@@ -212,6 +214,34 @@ def test_a_bad_suggestion_minimum_exits_2_naming_it(
     monkeypatch.setenv("VETO_SUGGEST_MIN_SHADOW", bad)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
     assert "VETO_SUGGEST_MIN_SHADOW" in capsys.readouterr().err
+
+
+def test_serve_reads_the_auto_poll_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    import veto.cli as cli
+
+    seen: dict[str, object] = {}
+
+    class FakeServer:
+        started = True
+
+        def __init__(self, config: object) -> None: ...
+
+        def run(self) -> None: ...
+
+    monkeypatch.setattr(cli.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(cli, "create_app", lambda engine, store, **kw: seen.update(kw) or object())
+    for value, expected in (("1s", 1.0), ("500ms", 0.5), ("0", 0.0)):
+        monkeypatch.setenv("VETO_AUTO_POLL", value)
+        assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
+        assert seen["auto_poll_seconds"] == expected
+
+
+def test_a_bad_auto_poll_exits_2_naming_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("VETO_AUTO_POLL", "abc")
+    assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 2
+    assert "VETO_AUTO_POLL" in capsys.readouterr().err
 
 
 def test_serve_passes_the_context_token(monkeypatch: pytest.MonkeyPatch) -> None:

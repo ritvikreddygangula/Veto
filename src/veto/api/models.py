@@ -12,7 +12,15 @@ from veto.engine import Violation
 from veto.feedback import FeedbackRecord
 from veto.jsonsafe import ID_PATTERN
 from veto.policy import Policy, PolicyError, parse_policies
-from veto.state.base import CallRecord, PolicyVersion, RunView, ShadowReport, Suggestion
+from veto.state.base import (
+    AutoActivation,
+    AutoSetting,
+    CallRecord,
+    PolicyVersion,
+    RunView,
+    ShadowReport,
+    Suggestion,
+)
 
 
 class CheckRequest(BaseModel):
@@ -100,6 +108,20 @@ class SuggestionActorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     actor: str = Field(min_length=1, max_length=128)
+
+
+class AutoSettingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mode: Literal["manual", "suggest", "bounded"]
+    limits: dict[str, Any] = Field(default_factory=dict)
+    actor: str = Field(min_length=1, max_length=128)
+
+
+class AutoRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    dry_run: bool = False
 
 
 def rfc3339(value: datetime) -> str:
@@ -282,4 +304,44 @@ def policies_json(version: str, policies: Sequence[Policy]) -> dict[str, Any]:
             }
             for p in policies
         ],
+    }
+
+
+def auto_setting_json(tool: str, s: AutoSetting | None) -> dict[str, Any]:
+    """A tool's mode and limits. A tool with no stored setting is `manual` (D-051)."""
+    if s is None:
+        return {
+            "tool": tool,
+            "mode": "manual",
+            "limits": {},
+            "updated_by": None,
+            "updated_at": None,
+        }
+    return {
+        "tool": s.tool,
+        "mode": s.mode,
+        "limits": s.limits,
+        "updated_by": s.updated_by,
+        "updated_at": rfc3339(s.updated_at),
+    }
+
+
+def auto_activation_json(a: AutoActivation) -> dict[str, Any]:
+    """An automatic activation: the audit record and its watch state. Admin only."""
+    return {
+        "id": a.id,
+        "tool": a.tool,
+        "suggestion_id": a.suggestion_id,
+        "version": a.version,
+        "previous": a.previous,
+        "diff": a.diff,
+        "evidence": a.evidence,
+        "gates": a.gates,
+        "authority": a.authority,
+        "activated_at": rfc3339(a.activated_at),
+        "watch_until": rfc3339(a.watch_until),
+        "status": a.status,
+        "closed_at": rfc3339(a.closed_at) if a.closed_at else None,
+        "close_reason": a.close_reason,
+        "outcome": a.outcome,
     }

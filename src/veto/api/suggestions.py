@@ -122,6 +122,14 @@ def install_suggestion_routes(
     @app.post("/v1/suggestions", status_code=201, dependencies=admin)
     async def create(request: Request) -> JSONResponse:
         body = await parse_body(request, SuggestionRequest)
+        with store_errors():
+            setting = await store.get_auto_setting(body.tool)
+        if setting is None or setting.mode == "manual":
+            raise ApiError(
+                409,
+                "mode_manual",
+                f"{body.tool} is in manual mode: run `veto auto set {body.tool} --mode suggest`",
+            )
         active = await live_version()
         if body.base_version != active:
             raise ApiError(409, "stale_suggestion", f"the active version is {active} now")
