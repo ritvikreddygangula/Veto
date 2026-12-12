@@ -147,6 +147,11 @@ class MemoryStore:
         pending.sort(key=lambda r: (r.created_at, r.call_id))
         return [_copy(r) for r in pending[:limit]]
 
+    async def list_calls(self, limit: int = 100_000) -> list[CallRecord]:
+        calls = [r for run in self._runs.values() for r in run.records]
+        calls.sort(key=lambda r: (r.created_at, r.call_id))
+        return [_copy(r) for r in calls[:limit]]
+
     async def get_call(self, call_id: str) -> CallRecord:
         run_id = self._call_run.get(call_id)
         if run_id is None:

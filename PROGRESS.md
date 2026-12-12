@@ -30,10 +30,10 @@ Key files:
 
 ## Current state
 
-- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 1 of 8, `feat/approvals`, built and checked, waiting for you to push and merge. The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
-- **Current branch:** `feat/approvals` (not pushed).
-- **Next step:** after you merge, approve the publish-sdk run (veto-guard 0.3.0). Then feature 2, `feat/rule-assistant`: write its plan with superpowers:writing-plans and wait for your OK.
-- **Blocked on:** nothing for approvals. The Cloudflare secrets (item 6) for the product page.
+- **Phase:** learning-policies roadmap (`docs/superpowers/plans/2026-12-10-learning-policies-roadmap.md`), feature 2 of 8, `feat/rule-assistant`, built and checked, waiting for you to push and merge. Feature 1 (`feat/approvals`) is merged (PR #14). The product page work (`feat/demo-ui`, checklist item 6 below) is still waiting on your Cloudflare setup.
+- **Current branch:** `feat/rule-assistant` (not pushed).
+- **Next step:** after you merge, feature 3, `feat/feedback-scope`: write its plan with superpowers:writing-plans and wait for your OK. No SDK change in this feature, so nothing to publish.
+- **Blocked on:** nothing for the rule assistant. The Cloudflare secrets (item 6) for the product page.
 
 ## Release checklist (yours)
 
@@ -528,3 +528,31 @@ Only real measurements, with the command, date and hardware.
 - Not done, by design: scope or intent on a decision (feature 3), per-admin identity.
 - Your steps: push `feat/approvals`, open the PR and merge it. After the merge, approve the `publish-sdk` run in the Actions tab to publish veto-guard 0.3.0. To try it: `export VETO_ADMIN_TOKEN=...; make run`, then `LLM_BASE_URL=http://localhost:11434/v1 make chat`, and in a third terminal `uv run veto approvals approve <id>`.
 
+
+### 2026-12-12: Plan for `feat/rule-assistant`
+
+- `feat/approvals` is merged (PR #14). Branched `feat/rule-assistant` off main (f364a70). Wrote `docs/superpowers/plans/2026-12-12-rule-assistant.md`: 12 tasks (dump rules, the gate, doctor findings and fix, stored calls, `rules doctor`, suggest, `test --suggest`, templates and `draft`, safe writer, optional LLM, docs).
+- Decisions proposed, waiting for your OK (D-030 to D-033 in the plan): doctor reads traces and optionally the database; only erroring rules get a fix, and only a behavior-preserving guard; suggest is a bounded clause search that never weakens a block rule; draft has three templates and takes values the sentence lacks with `--set`.
+- Cut from the roadmap on purpose: the LLM may pick a template and fill its fields, but does not write free-form CEL (its test cases would be labeled by the model itself).
+- No code written yet. The plan and this entry are uncommitted until you approve.
+
+### 2026-12-12: Rule assistant (`feat/rule-assistant`)
+
+- Built, in plan order (`docs/superpowers/plans/2026-12-12-rule-assistant.md`):
+  - `policy_to_yaml`, `dump_policies`, `build_policy_set` (rules from a list, version = hash of the dumped text)
+  - `veto.assist.gate`: compile the candidate, replay every labeled trace, list each decision that differs from the baseline. Every suggestion and draft passes it before anyone sees it.
+  - `veto rules doctor` (`--policies --traces --database-url --json`): never matched, errors at runtime (with a behavior-preserving `!has(call.args.X) || (...)` fix), overruled, always approved (needs the database), and "no traffic" for rules whose tools never appear. `Store.list_calls` on both stores, one contract suite.
+  - `veto test --suggest`: bounded clause search over one rule per miss group, never loosens a `block` rule.
+  - `veto rules draft "<sentence>" [--set k=v] [--template] [--write-rule FILE] [--write-cases FILE] [--llm]`: three templates with generated labeled cases, `--set` for values the sentence lacks, a safe writer (text append, temp file and `os.replace`, refuses a duplicate id, a file that does not end in `policies:` or a result that does not load), and an optional model that only picks a template and fills field values.
+  - decisions D-030 to D-033; README section "Rules that help you write rules" with real output.
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test validate replay`, last run 995 passed and 14 skipped, 135 SDK tests passed, with a throwaway Postgres 18 on port 54329 (without `VETO_TEST_DATABASE_URL` the Postgres cases skip: 74 skipped). `make replay`: 488 steps, 0 mismatches.
+  - The three "done when" lines, run for real and pinned in `tests/assist/test_done_when.py`:
+    - `doctor` on `testdata/fixtures/doctor/planted.yaml`: 3 findings in 3 rules over 488 calls (refund-over-9000 never matched, email-subject-length errors in 3 of 132 calls, refund-over-500 overruled) and "no traffic" for delete-account-needs-approval
+    - `test --suggest` on `testdata/fixtures/pre_gap_fix` (23 mismatches): `refund-amount-cap` widened with `has(call.args.amount) && call.args.amount <= 0`, fixes 9 of 9, breaks nothing; the whole command took 1.5 s, the search about 1.3 s
+    - `draft "only email addresses at our domain" --set domain=example.com`: `gate: own cases 13/13 pass, existing traces 488 steps, 0 decisions change`; its decisions on its 13 cases equal the starter email rule's
+  - Writing into a copy of `policies/starter.yaml` kept every original byte, the copy validated and `veto test` still had 0 mismatches.
+- Self-review of the whole branch found two real defects, both fixed with a test that failed first: a limit written in non-ASCII digits (`٥`) passed validation, and `--write-rule` on a symlinked policy file would have replaced the link with a regular file. No subagent reviewer was used (none was asked for), so this is a review by the author.
+- Limits you should know: the email suggestion (`has(call.args.bcc)`, fixes 8 of 14) fits the traces more than the intent, and the output says to check it; stored calls replay with every allowed call as succeeded (D-030); no model was called for real, the `--llm` path is tested against a mocked endpoint only.
+- Not done, by design: the model does not write free-form CEL (D-033); the doctor does not fix dead, overruled or always-approved rules (D-031).
+- Your steps: push `feat/rule-assistant`, open the PR and merge it. To try it: `uv run veto rules doctor --policies testdata/fixtures/doctor/planted.yaml`, then `uv run veto test --policies testdata/fixtures/pre_gap_fix --suggest`, then `uv run veto rules draft "only email addresses at our domain" --set domain=example.com`. For `--llm`, set the three `VETO_ASSIST_LLM_*` variables to your own endpoint.
