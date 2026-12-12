@@ -5,12 +5,13 @@ Every finding is evidence from the sample ("in 40 calls"), never a proof about a
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from veto.assist.gate import GateReport
+from veto.assist.gate import GateReport, gate
 from veto.engine import Engine
-from veto.policy import Policy, PolicySet
+from veto.policy import Policy, PolicySet, build_policy_set
 from veto.replay.runner import StepOutcome, replay_sync
 from veto.replay.traces import TraceLine
 
@@ -70,22 +71,69 @@ def _never_matched(p: Policy, outcomes: list[StepOutcome]) -> Finding | None:
     )
 
 
-def _errors(p: Policy, outcomes: list[StepOutcome]) -> Finding | None:
+def _errors(
+    p: Policy, policies: PolicySet, traces: list[TraceLine], outcomes: list[StepOutcome]
+) -> Finding | None:
     hits = [o for o in outcomes if any(v.policy_id == p.id and v.error for v in o.violations)]
     if not hits:
         return None
     first = hits[0].trace
     example = {"run_id": first.run_id, "step": first.step, "file": first.file, "line": first.line}
     seen = sum(_applies(p, o.trace.tool) for o in outcomes)
+    fix = _guard_fix(p, policies, traces, outcomes)
     return Finding(
         "errors",
         p.id,
         f"{p.id} hit an error in {_calls(len(hits))} of {seen} it applies to (first: run "
         f"{first.run_id}, step {first.step}). Because it fails closed, those calls were treated "
         "as violations. This usually means an argument the rule reads is missing or has an "
-        "unexpected type.",
+        "unexpected type." + (_FIXED if fix else _NO_FIX),
         {"errors": len(hits), "applies_to": seen, "example": example},
+        fix,
     )
+
+
+_ARG = re.compile(r"call\.args\.([A-Za-z_]\w*)")
+_NO_FIX = (
+    " No automatic fix: checking that the argument exists does not clear it, so look at the "
+    "type of the value the rule reads."
+)
+_FIXED = (
+    " Adding a check that the argument exists keeps every decision the same and removes the "
+    "error; the fixed rule is below."
+)
+
+
+def _unguarded_fields(violation: str) -> list[str]:
+    """Arguments the expression reads, in order of first use, except those it checks with has()."""
+    guarded = set(re.findall(r"has\(\s*call\.args\.([A-Za-z_]\w*)", violation))
+    fields: list[str] = []
+    for name in _ARG.findall(violation):
+        if name not in guarded and name not in fields:
+            fields.append(name)
+    return fields
+
+
+def _guard_fix(
+    p: Policy, policies: PolicySet, traces: list[TraceLine], outcomes: list[StepOutcome]
+) -> Fix | None:
+    """`!has(call.args.X) || (<rule>)`: the same decisions with the error made explicit.
+
+    Only for on_error: violate, where the error already counted as a violation. The first guard
+    that compiles, changes no decision and leaves no error wins.
+    """
+    if p.on_error != "violate":
+        return None
+    for name in _unguarded_fields(p.violation):
+        candidate = replace(p, violation=f"!has(call.args.{name}) || ({p.violation})")
+        rules = build_policy_set([candidate if q.id == p.id else q for q in policies.policies])
+        report = gate(rules, traces, baseline_outcomes=outcomes)
+        still_errors = any(
+            v.policy_id == p.id and v.error for o in report.outcomes for v in o.violations
+        )
+        if report.compile_error is None and not report.changes and not still_errors:
+            return Fix(candidate, report)
+    return None
 
 
 def _overruled(p: Policy, policies: PolicySet, outcomes: list[StepOutcome]) -> Finding | None:
@@ -121,7 +169,7 @@ def diagnose(policies: PolicySet, traces: list[TraceLine]) -> list[Finding]:
     for p in policies.policies:
         for finding in (
             _never_matched(p, outcomes),
-            _errors(p, outcomes),
+            _errors(p, policies, traces, outcomes),
             _overruled(p, policies, outcomes),
         ):
             if finding is not None:
