@@ -207,7 +207,7 @@ def _decide_when_pending(url: str, token: str, verb: str, reason: str = "") -> t
                 httpx.post(
                     f"{url}/v1/calls/{items[0]['call_id']}/{verb}",
                     headers={"Authorization": f"Bearer {token}"},
-                    json={"reviewer": "dana", "reason": reason},
+                    json={"reviewer": "dana", "reason": reason, "scope": "this_call"},
                 )
                 return
             time.sleep(0.05)
