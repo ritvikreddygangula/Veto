@@ -71,7 +71,7 @@ async def _replay_into(
     for trace in sorted(traces, key=lambda t: (t.run_id, t.step)):
         now = step_time(trace)
         clock.now = now
-        call = Call(trace.run_id, "", trace.tool, trace.args)
+        call = Call(trace.run_id, "", trace.tool, trace.args, trace.context)
 
         def decide(state: RunState, call: Call = call, now: datetime = now) -> Decided:
             return Decided(engine.evaluate(call, state, now), 0)

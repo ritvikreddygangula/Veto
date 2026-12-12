@@ -128,6 +128,7 @@ class Engine:
                         "agent_id": c.agent_id,
                         "run_id": c.run_id,
                     },
+                    "context": c.context,
                     "history": [_history_item(h) for h in st.history],
                     "attempts": [_attempt_item(a) for a in st.attempts],
                     "run": {"started_at": st.started_at, "call_count": len(st.attempts)},

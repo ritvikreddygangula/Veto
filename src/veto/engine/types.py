@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -13,6 +13,8 @@ class Call:
     agent_id: str
     tool: str
     args: dict[str, Any]
+    # Facts from the customer's backend, not the agent (D-041). Empty when none were given.
+    context: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

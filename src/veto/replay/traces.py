@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,7 @@ from veto.jsonsafe import ID_PATTERN, MAX_BYTES, UnsafeJsonError, loads_strict
 
 EXPECTATIONS = ("allow", "block", "require_approval")
 _REQUIRED = {"run_id", "step", "tool", "expect"}
-_OPTIONAL = {"args", "expect_policies", "result", "at", "note"}
+_OPTIONAL = {"args", "expect_policies", "result", "at", "note", "context"}
 MAX_STEP = 1_000_000
 _ID = re.compile(ID_PATTERN)
 
@@ -41,6 +41,7 @@ class TraceLine:
     result: dict[str, Any]
     at: datetime | None
     note: str
+    context: dict[str, Any] = field(default_factory=dict)
 
 
 def _ident(obj: dict[str, Any], key: str) -> str:
@@ -113,6 +114,7 @@ def _parse_line(file: str, number: int, obj: Any) -> TraceLine:
         result=_object(obj, "result"),
         at=_parse_at(obj["at"]) if "at" in obj else None,
         note=_text(obj, "note", ""),
+        context=_object(obj, "context"),
     )
 
 
