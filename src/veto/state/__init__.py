@@ -2,7 +2,10 @@
 
 from veto.state.base import (
     Activation,
+    AutoActivation,
+    AutoSetting,
     CallRecord,
+    CallStats,
     CheckInput,
     ConflictError,
     Decide,
@@ -27,7 +30,10 @@ from veto.state.memory import MemoryStore
 
 __all__ = [
     "Activation",
+    "AutoActivation",
+    "AutoSetting",
     "CallRecord",
+    "CallStats",
     "CheckInput",
     "ConflictError",
     "Decide",

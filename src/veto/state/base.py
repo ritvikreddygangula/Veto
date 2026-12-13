@@ -163,6 +163,48 @@ class Suggestion:
 
 
 @dataclass(frozen=True, slots=True)
+class AutoSetting:
+    """How much one tool may change by itself, and the limits that apply (D-051)."""
+
+    tool: str
+    mode: Literal["manual", "suggest", "bounded"]
+    limits: dict[str, Any]
+    updated_by: str
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AutoActivation:
+    """One automatic activation and what was known when it happened (D-053)."""
+
+    id: str
+    tool: str
+    suggestion_id: str
+    version: str
+    previous: str
+    diff: list[dict[str, Any]]
+    evidence: dict[str, Any]
+    gates: dict[str, Any]
+    authority: dict[str, Any]
+    activated_at: datetime
+    watch_until: datetime
+    status: Literal["watching", "confirmed", "rolled_back", "superseded"]
+    closed_at: datetime | None = None
+    close_reason: str | None = None
+    outcome: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class CallStats:
+    """Counts over a window of calls to one tool. `reported` is results with a final status."""
+
+    total: int
+    by_decision: dict[str, int]
+    reported: int
+    failed: int
+
+
+@dataclass(frozen=True, slots=True)
 class RunView:
     run_id: str
     agent_id: str
@@ -306,6 +348,48 @@ class Store(Protocol):
         accepted_version: str | None = None,
     ) -> Suggestion:
         """Close a proposed suggestion. NotFoundError if unknown; ConflictError unless proposed."""
+        ...
+
+    async def set_auto_setting(self, s: AutoSetting) -> AutoSetting:
+        """Store a tool's mode and limits, replacing any earlier setting (the store sets
+        `updated_at`)."""
+        ...
+
+    async def get_auto_setting(self, tool: str) -> AutoSetting | None: ...
+
+    async def list_auto_settings(self) -> list[AutoSetting]:
+        """Every stored setting, ordered by tool."""
+        ...
+
+    async def add_auto_activation(self, a: AutoActivation) -> AutoActivation:
+        """Store a watching activation; the store sets `id`. ConflictError if the version
+        already has one."""
+        ...
+
+    async def get_auto_activation(self, activation_id: str) -> AutoActivation: ...
+
+    async def list_auto_activations(
+        self, tool: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[AutoActivation]:
+        """Newest first, optionally one tool and one status."""
+        ...
+
+    async def close_auto_activation(
+        self,
+        activation_id: str,
+        status: Literal["confirmed", "rolled_back", "superseded"],
+        reason: str,
+        outcome: dict[str, Any],
+        at: datetime,
+    ) -> AutoActivation:
+        """Close a watching activation once. NotFoundError if unknown; ConflictError unless
+        it is still watching, so of two servers closing it exactly one wins."""
+        ...
+
+    async def call_stats(
+        self, tool: str, start: datetime, end: datetime, version: str | None = None
+    ) -> CallStats:
+        """Calls to `tool` with start <= created_at < end, optionally decided by `version`."""
         ...
 
     async def get_run(self, run_id: str) -> RunView: ...

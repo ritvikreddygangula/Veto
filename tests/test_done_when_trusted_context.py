@@ -50,7 +50,8 @@ async def served(request: pytest.FixtureRequest) -> AsyncIterator[tuple[httpx.As
         async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
             await conn.execute(
                 "TRUNCATE calls, runs, feedback, policy_activations, "
-                "shadow_candidates, suggestions, policy_versions"
+                "shadow_candidates, suggestions,"
+                " auto_settings, auto_activations, policy_versions"
             )
     engine = Engine.from_policy_set(parse_policies(RULES, "rules.yaml"))
     app = create_app(engine, store, admin_token="adm", context_token="ctx", policy_poll_seconds=0)

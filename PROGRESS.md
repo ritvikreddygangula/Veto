@@ -704,3 +704,40 @@ Only real measurements, with the command, date and hardware.
 - Limits you should know: gate results are what the admin client sent (the server checks the rule set, not your traces); the shadow gate is the one thing it cannot be talked out of; one candidate at a time, so suggestions are shadowed one after another; `generate` reads at most 500 decisions; scopes are equality and ceilings only, no agent scopes, lists or ranges on several fields; a suggestion is stale after any publish, even an unrelated one; the minimum of 20 checks needs traffic, and a quiet tool never reaches it (publish by hand then).
 - Not done, by design: auto-activation and the watch-and-roll-back loop (feature 8), other templates, suggestions touching several rules, running `generate` inside the server.
 - Your steps: push `feat/rule-suggestions`, open the PR and merge it. To try it: set both tokens, approve three similar held calls with `veto approvals approve --scope category --max ... --equals ...`, then `veto suggestions generate --traces <dir>`, `show`, `shadow`, send traffic, `accept`.
+
+### 2026-12-12: Plan for `feat/auto-promote`
+
+- `feat/rule-suggestions` is merged (PR #20). Branched `feat/auto-promote` off main and wrote `docs/superpowers/plans/2026-12-12-auto-promote.md` (7 tasks). Waiting for your OK; one open choice: the default mode `manual` makes feature 7 need `veto auto set TOOL --mode suggest` first.
+
+### 2026-12-12: Bounded auto-activation (`feat/auto-promote`)
+
+- Built, in plan order:
+  - migration 008 (`auto_settings`, `auto_activations`, an index on `calls (tool, created_at)`); `AutoSetting`, `AutoActivation`, `CallStats` and their methods in both stores
+  - `veto.auto`: `AutoLimits` (strict parse, `scope_problems`, `evidence_problems`), `judge` (error rate and decision-mix shift), `AutoPromoter` (one pass: watch, then promote; never raises)
+  - `GET/PUT /v1/auto[/{tool}]`, `GET /v1/auto/activations`, `POST /v1/auto/run` (`dry_run`); `409 mode_manual` on `POST /v1/suggestions` for a tool in manual mode; a timer in `veto serve` (`VETO_AUTO_POLL`, default 30s, 0 off); `WebhookNotifier.event` for `auto_activated` and `auto_rolled_back`
+  - `veto auto list|show|set|activations|run [--dry-run]`; `generate` skips manual tools
+  - decisions D-051 to D-054, README "Automatic activation"
+- Checked (all run in this session):
+  - `make lint typecheck test sdk-test` after every commit, last run 1620 passed, 14 skipped; 135 SDK tests passed; `make validate replay` clean (exact_accuracy 1.000). Postgres 18 on port 54329; the migration tests re-create the schema on an empty database.
+  - The done-when test (`tests/test_done_when_auto.py`, both stores, a fake clock): two suggestions on one rule, the damaged one inside the limits (category damaged, amount at most 300) and the defective one asking for up to 400. The dry run names the ceiling of the defective one (`400` above `300`); the damaged one starts its shadow run, waits while it is under 60 minutes old, then activates after two hours of clock. A verified damaged 250 is `allow` and every boundary case decides as before. The defective one stays proposed. Then 25 allowed refunds with 10 reported failed: the next pass rolls back (`error rate 40% over 25 results, limit 20%`), the active version is the seed again, every boundary case decides exactly as before the change, the tool is `suggest`, the webhook saw both events, and the next pass has nothing to do.
+  - A real run, `veto serve` on Postgres with both tokens, `VETO_AUTO_POLL=1s` and a webhook receiver: `generate` while manual printed `skipped ... manual mode (veto auto set issue_refund --mode suggest)`; after `--mode suggest` it proposed one; `--mode bounded --equals category=damaged --ceiling amount=300` and 25 refunds later the version activated by itself (`sha256:f16dde041f3a`, previous the seed); 250 damaged was `allow`, 251 damaged and 250 late `require_approval`; 25 allowed refunds with 10 failures were rolled back within 3 seconds, 250 damaged was `require_approval` again, the tool was `suggest` set by `auto`, the receiver got `auto_activated` and `auto_rolled_back` (no call arguments), and the server log had no traceback and neither token.
+- Found and fixed on the way:
+  - the mode gate broke feature 7's tests and its done-when test (they now set the tool to `suggest` first, through one helper)
+  - the Postgres test fixture truncated too few tables for the new foreign-free tables (two contract tests saw an earlier test's activation); every TRUNCATE now lists `auto_settings, auto_activations`
+  - a PUT with a tool name like `has space` was accepted; the tool must be a plain id (test first)
+  - a lint rule (`SIM105`) and a mypy `Any` return in the limits code
+- Rulings I made:
+  - Limits are stored whenever they are given, not only for `bounded` (the plan said only bounded): a rollback sets `suggest` and must keep them so `--mode bounded` turns it back on. Cost if wrong: a `suggest` tool carries limits that do nothing.
+  - The watch judges with the limits the activation recorded, not the current setting, so editing the setting during a watch changes nothing about an activation already running. Cost if wrong: tightening limits does not shorten a running watch (roll back by hand).
+  - `veto auto set` without limit flags keeps the stored limits, and a flag replaces only the argument or number it names. Cost if wrong: none, `--equals` for an argument replaces its whole list.
+  - `generate` reads `GET /v1/auto` and fails if it cannot, rather than guessing the mode.
+  - The promoter treats "the shadow run started" as the tool's turn for the pass; later suggestions of the same tool wait.
+  - The tool in `PUT /v1/auto/{tool}` must match the plain id pattern the check route uses.
+  - The default `VETO_AUTO_POLL` is 30s, so the pass runs on every server by default; with no `bounded` tool it is one settings read.
+- Deferred minors:
+  - `veto auto set` reads the setting and then writes it: two admins at once could overwrite each other's limits (last write wins).
+  - A rolled-back suggestion stays `accepted`; only the activation record says it was rolled back.
+  - The promoter's pass lists up to 500 proposed suggestions and 500 watched activations per pass.
+- Limits you should know: publish, suggestion decision and activation record are three writes, so a crash between them leaves a published version with no record and no watch; the same change cannot be suggested again after a rollback (a candidate version is unique in any status), so use `veto policies` by hand; the shadow slot is shared, so a person using it delays the promoter; a quiet tool is confirmed but not judged; no organization scope; only narrowing suggestions are automatic.
+- Not done, by design: automatic `hold` suggestions, several automatic changes per tool at once, `generate` inside the server, per-limit history.
+- Your steps: push `feat/auto-promote`, open the PR and merge it. To try it: `veto auto set TOOL --mode suggest`, approve three similar held calls with `--scope category`, `veto suggestions generate --traces <dir>`, then `veto auto set TOOL --mode bounded --equals category=damaged --ceiling amount=300`, set `VETO_APPROVAL_WEBHOOK` to be told, and watch `veto auto run --dry-run` and `veto auto activations`.

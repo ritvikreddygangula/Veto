@@ -16,7 +16,7 @@ from veto.learn.gates import gate_suggestion
 from veto.learn.propose import Proposal, propose
 from veto.policy import PolicySet, dump_policies, load_policies, parse_policies
 from veto.replay.traces import load_traces
-from veto.state.base import Store
+from veto.state.base import AutoSetting, Store, utc_now
 from veto.state.memory import MemoryStore
 
 URL = os.environ.get("VETO_TEST_DATABASE_URL")
@@ -43,11 +43,14 @@ async def served(request: pytest.FixtureRequest) -> AsyncIterator[tuple[httpx.As
         async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
             await conn.execute(
                 "TRUNCATE calls, runs, feedback, policy_activations,"
-                " shadow_candidates, suggestions, policy_versions"
+                " shadow_candidates, suggestions,"
+                " auto_settings, auto_activations, policy_versions"
             )
     engine = Engine.from_policy_set(load_policies("policies"))
     app = create_app(engine, store, admin_token="adm", context_token="ctx", policy_poll_seconds=0)
     async with app.router.lifespan_context(app):
+        # no setting means manual (D-051): this test is about suggestions, so say so
+        await store.set_auto_setting(AutoSetting("issue_refund", "suggest", {}, "test", utc_now()))
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
             yield c, store

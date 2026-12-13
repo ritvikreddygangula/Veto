@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTasks
 
 from veto.api.admin import make_admin_guard
+from veto.api.auto import install_auto_routes
 from veto.api.body import parse_body
 from veto.api.context import make_context_guard
 from veto.api.errors import ApiError, install_error_handlers, store_errors
@@ -39,6 +40,7 @@ from veto.api.models import (
 from veto.api.notify import Notifier, safely
 from veto.api.runtime import PolicyRuntime, PublishError
 from veto.api.suggestions import install_suggestion_routes
+from veto.auto.promoter import AutoPromoter
 from veto.engine import Call, Engine, RunState
 from veto.feedback import (
     SCOPES,
@@ -64,6 +66,7 @@ def create_app(
     policy_poll_seconds: float = 3.0,
     context_token: str | None = None,
     suggest_min_shadow: int = 20,
+    auto_poll_seconds: float = 0.0,
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
@@ -80,18 +83,28 @@ def create_app(
             except Exception as exc:  # the store may be briefly unreachable
                 log.warning("could not read the active rule set (%s)", type(exc).__name__)
 
+    promoter = AutoPromoter(runtime, store, clock=clock, notify=getattr(notifier, "event", None))
+
+    async def promote_on_a_timer() -> None:
+        """Activate what is inside the limits and judge what was activated (D-052, D-054)."""
+        while True:
+            await asyncio.sleep(auto_poll_seconds)
+            await promoter.run()  # never raises
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await store.open()
-        poller: asyncio.Task[None] | None = None
+        pollers: list[asyncio.Task[None]] = []
         try:
             await runtime.sync()
             if policy_poll_seconds > 0:
-                poller = asyncio.create_task(follow_store())
+                pollers.append(asyncio.create_task(follow_store()))
+            if auto_poll_seconds > 0:
+                pollers.append(asyncio.create_task(promote_on_a_timer()))
             yield
         finally:
-            if poller is not None:
-                poller.cancel()
+            for task in pollers:
+                task.cancel()
             close = getattr(notifier, "aclose", None)
             if close is not None:
                 await close()
@@ -325,4 +338,5 @@ def create_app(
         return JSONResponse({"candidate": row.version})
 
     install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
+    install_auto_routes(app, store, admin, promoter, clock)
     return app

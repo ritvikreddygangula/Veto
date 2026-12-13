@@ -211,3 +211,35 @@ async def test_a_failing_webhook_is_logged_without_its_secret_url(
     messages = " ".join(r.getMessage() for r in caplog.records)
     assert "hooks.example.com" in messages
     assert "SECRET-PATH" not in messages and "SECRET-QUERY" not in messages
+
+
+async def test_an_automatic_event_is_posted_as_json() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await WebhookNotifier(HOOK, client=client).event({"event": "auto_activated", "tool": "t"})
+    (req,) = seen
+    assert req.method == "POST" and str(req.url) == HOOK
+    assert req.content.replace(b" ", b"") == b'{"event":"auto_activated","tool":"t"}'
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        lambda r: httpx.Response(500),
+        lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused")),
+    ],
+    ids=["500", "connect-error"],
+)
+async def test_a_failing_event_is_logged_without_its_secret_url(
+    handler: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with caplog.at_level(logging.WARNING, logger="veto.notify"):
+            await WebhookNotifier(HOOK, client=client).event({"event": "auto_rolled_back"})
+    messages = " ".join(r.getMessage() for r in caplog.records)
+    assert "hooks.example.com" in messages and "SECRET" not in messages

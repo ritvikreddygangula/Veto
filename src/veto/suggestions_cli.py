@@ -141,6 +141,12 @@ def _generate(
             client = OpenAICompatible.from_env()
         except DraftError as exc:
             return _fail(str(exc))
+    modes = approvals_cli._json(c.get("/v1/auto"), PROG)
+    if modes is None:
+        return 1
+    open_tools = {
+        str(t["tool"]) for t in modes.get("tools", []) if t.get("mode") in ("suggest", "bounded")
+    }
     fb = approvals_cli._json(c.get("/v1/feedback", params={"limit": 500}), PROG)
     versions = approvals_cli._json(c.get("/v1/policies/versions"), PROG)
     if fb is None or versions is None:
@@ -161,8 +167,17 @@ def _generate(
         )
     except (PolicyError, KeyError) as exc:
         return _fail(f"the active rule set cannot be read: {exc}", 1)
+    said: set[str] = set()
     for outcome in propose(rows, active, min_agree=min_agree):
         if tool is not None and outcome.tool != tool:
+            continue
+        if outcome.tool not in open_tools:  # manual: feedback is kept, nothing is proposed (D-051)
+            if outcome.tool not in said:
+                said.add(outcome.tool)
+                print(
+                    f"skipped {outcome.tool}: manual mode"
+                    f" (veto auto set {outcome.tool} --mode suggest)"
+                )
             continue
         if isinstance(outcome, Skipped):
             print(f"skipped {outcome.tool}: {outcome.why}")

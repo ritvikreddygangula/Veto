@@ -280,6 +280,8 @@ gates:
 shadow: 31 checks, 8 disagreements, 0 unexpected
 ```
 
+Suggestions are off until a tool is switched on: `veto auto set issue_refund --mode suggest` (every tool is `manual` by default, see "Automatic activation").
+
 A suggestion is a change to one rule. A rule that held the calls becomes "held, unless the call is inside the scope the admins approved": their lowest ceiling, their `arg_equals` values, and the trusted facts every one of them carried. Denials make a new durable hold instead. It proposes only after `--min-agree` decisions (default 3) that agree, and it says why it stays silent when decisions conflict, overlap an opposite decision, carry different facts, or name no scope. It never touches a locked rule or a block rule.
 
 `generate` runs on your machine because it needs your traces. Before a suggestion is stored it must compile, change one rule, keep every trace label the live rules got right, change decisions only inside the scope, keep the admins' own decisions, and leave every boundary case around them unchanged (just over the limit, 0, -1, another category, a missing fact, the same call twice). A suggestion that fails prints which check and why, and is not stored.
@@ -287,6 +289,22 @@ A suggestion is a change to one rule. A rule that held the calls becomes "held, 
 `accept` is refused until the suggestion has met real traffic: `shadow` loads it as the shadow candidate, and at least `VETO_SUGGEST_MIN_SHADOW` checks (default 20) must have run with every disagreement inside the scope and in the intended direction. It is also refused when the active rules moved since it was made (`stale_suggestion`; run `generate` again), and a locked rule is refused again at accept. Then it publishes through rule versions, so `veto policies rollback` undoes it. There is no way to skip the shadow run; publish by hand if you must.
 
 `veto suggestions generate --llm` also reads the reason of `suggest` decisions that have no conditions (`VETO_ASSIST_LLM_URL`, `VETO_ASSIST_LLM_MODEL`, `VETO_ASSIST_LLM_KEY`). The model sees the sentence and the argument names and kinds, never their values, and can only name fields and values the approved call actually has; everything else is refused. It writes no rule. A stored decision is replayed without the history it had, so a rule about earlier calls (the starter's lookup rule) blocks it before and after; the suggestion's own decisions are judged on the rule being changed.
+
+## Automatic activation
+
+Each tool has a mode. `manual` (the default) keeps feedback and proposes nothing. `suggest` proposes and waits for a person (above). `bounded` lets a tested suggestion turn on by itself, inside limits you write, and take itself back if the tool starts to misbehave.
+
+```bash
+uv run veto auto set issue_refund --mode bounded \
+    --equals category=damaged,defective --ceiling amount=300 \
+    --min-feedback 5 --min-checks 50 --min-shadow-minutes 60 --watch-minutes 120
+uv run veto auto run --dry-run      # what would happen, and why anything waits
+uv run veto auto activations        # what was activated by itself, and how it went
+```
+
+A suggestion activates by itself only when all of these hold: it narrows a rule (a new `hold` rule always waits for you); its scope pins every `--equals` argument to an allowed value and caps every `--ceiling` argument at or below the limit (a scope that says nothing about a limited argument is outside); it rests on `--min-feedback` agreeing decisions; its shadow run has `--min-checks` checks, no unexpected disagreement, and began `--min-shadow-minutes` ago; and no earlier automatic change to that tool is still being watched. Locked rules are never touched. Anything outside waits for you, exactly as in `suggest` mode.
+
+For `--watch-minutes` afterwards Veto compares the tool's calls with the window before. If the share of failed results goes above `--max-error-rate` (default 0.2), or the decision mix moves more than `--max-mix-shift` (default 0.3), it activates the previous version again, sets the tool back to `suggest` and stops. It never overwrites a change a person made in the meantime. A tool with too few calls (`--min-watch-calls`, default 20) is recorded as confirmed but not judged. Set `VETO_APPROVAL_WEBHOOK` to be told: you get `auto_activated` and `auto_rolled_back` events (tool, versions, reason, no call arguments). `veto serve` runs a pass every `VETO_AUTO_POLL` (default 30s, `0` turns it off); `veto auto run` runs one now.
 
 ## Deploying
 

@@ -10,6 +10,8 @@ import pytest
 
 from veto.engine import Decision, RunState, Violation
 from veto.state import (
+    AutoActivation,
+    AutoSetting,
     CheckInput,
     ConflictError,
     Decide,
@@ -1143,3 +1145,121 @@ async def test_the_report_counts_unexpected_disagreements_the_same_in_both_store
     assert (rep.disagreements, rep.unexpected) == (2, 1)  # c3 differs from allow
     none = await store.shadow_report(a, expected=lambda _r: True)
     assert none.unexpected == 0
+
+
+def _setting(tool: str, mode: str = "suggest", **limits: Any) -> AutoSetting:
+    return AutoSetting(tool, mode, limits, "dana", datetime(2000, 1, 1, tzinfo=UTC))  # type: ignore[arg-type]
+
+
+async def test_auto_setting_upsert_and_list(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    assert await store.get_auto_setting("refund") is None
+    await store.set_auto_setting(_setting("zeta"))
+    first = await store.set_auto_setting(_setting("refund", "bounded", ceilings={"amount": 300}))
+    assert first.updated_at.year == 2026  # the store's clock
+    again = await store.set_auto_setting(_setting("refund", "suggest"))
+    assert again.mode == "suggest" and again.limits == {} and again.updated_at > first.updated_at
+    assert await store.get_auto_setting("refund") == again
+    assert [s.tool for s in await store.list_auto_settings()] == ["refund", "zeta"]
+
+
+def _act(version: str, **kw: Any) -> AutoActivation:
+    base: dict[str, Any] = {
+        "id": "ignored",
+        "tool": "refund",
+        "suggestion_id": "s1",
+        "version": version,
+        "previous": "sha256:aaaaaaaaaaaa",
+        "diff": [{"rule_id": "r", "kind": "changed"}],
+        "evidence": {"feedback": 5, "checks": 60},
+        "gates": {"passed": True},
+        "authority": {"kind": "auto", "limits": {"min_checks": 50}},
+        "activated_at": T0,
+        "watch_until": T0 + timedelta(hours=2),
+        "status": "watching",
+    }
+    base.update(kw)
+    return AutoActivation(**base)
+
+
+async def test_auto_activation_roundtrip_and_unique_version(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    added = await store.add_auto_activation(_act("sha256:bbbbbbbbbbbb"))
+    assert added.id != "ignored" and added.status == "watching" and added.closed_at is None
+    assert await store.get_auto_activation(added.id) == added
+    want = _act("sha256:bbbbbbbbbbbb")
+    for f in ("tool", "suggestion_id", "version", "previous", "diff", "evidence", "gates"):
+        assert getattr(added, f) == getattr(want, f)
+    assert added.authority == want.authority and added.activated_at == T0
+    assert added.watch_until == T0 + timedelta(hours=2) and added.outcome == {}
+    with pytest.raises(ConflictError):
+        await store.add_auto_activation(_act("sha256:bbbbbbbbbbbb"))
+    with pytest.raises(NotFoundError):
+        await store.get_auto_activation("nope")
+
+
+async def test_close_auto_activation_once(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    a = await store.add_auto_activation(_act("sha256:bbbbbbbbbbbb"))
+    at = T0 + timedelta(hours=1)
+    done = await store.close_auto_activation(a.id, "rolled_back", "errors", {"rate": 0.4}, at)
+    assert (done.status, done.close_reason, done.outcome) == (
+        "rolled_back",
+        "errors",
+        {"rate": 0.4},
+    )
+    assert done.closed_at == at and await store.get_auto_activation(a.id) == done
+    with pytest.raises(ConflictError):
+        await store.close_auto_activation(a.id, "confirmed", "late", {}, at)
+    with pytest.raises(NotFoundError):
+        await store.close_auto_activation("nope", "confirmed", "", {}, at)
+
+
+async def test_list_auto_activations_filters(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    one = await store.add_auto_activation(_act("sha256:bbbbbbbbbbbb"))
+    two = await store.add_auto_activation(
+        _act("sha256:cccccccccccc", tool="ship", activated_at=T0 + timedelta(minutes=5))
+    )
+    await store.close_auto_activation(one.id, "confirmed", "calm", {}, T0)
+    assert [a.id for a in await store.list_auto_activations()] == [two.id, one.id]
+    assert [a.id for a in await store.list_auto_activations(tool="refund")] == [one.id]
+    assert [a.id for a in await store.list_auto_activations(status="watching")] == [two.id]
+    assert len(await store.list_auto_activations(limit=1)) == 1
+
+
+async def test_call_stats_counts_window_and_version(make_store: StoreFactory) -> None:
+    store = await make_store(clock=FakeClock())
+    v2 = "sha256:222222222222"
+
+    def decide_as(decision: str, version: str) -> Decide:
+        def decide(_: RunState) -> Decided:
+            d = _decided(decision)
+            return Decided(replace(d.decision, policy_version=version), 7)
+
+        return decide
+
+    plan = [
+        ("refund", "allow", VERSION, "succeeded"),
+        ("refund", "allow", VERSION, "failed"),
+        ("refund", "allow", v2, "failed"),
+        ("refund", "block", v2, None),
+        ("refund", "require_approval", v2, None),
+        ("ship", "allow", v2, "succeeded"),
+    ]
+    stamps = []
+    for i, (tool, decision, version, final) in enumerate(plan):
+        rec, _ = await store.check(_inp(run_id=f"r{i}", tool=tool), decide_as(decision, version))
+        stamps.append(rec.created_at)
+        if final is not None:
+            await store.report_result(rec.call_id, final, {})
+    far = T0 + timedelta(days=1)
+    every = await store.call_stats("refund", T0 - timedelta(days=1), far)
+    assert every.total == 5 and every.reported == 3 and every.failed == 2
+    assert every.by_decision == {"allow": 3, "block": 1, "require_approval": 1}
+    only_v2 = await store.call_stats("refund", T0 - timedelta(days=1), far, v2)
+    assert (only_v2.total, only_v2.reported, only_v2.failed) == (3, 1, 1)
+    # the window is [start, end): start inclusive, end exclusive
+    win = await store.call_stats("refund", stamps[1], stamps[3])
+    assert win.total == 2 and win.reported == 2
+    assert (await store.call_stats("nothing", T0, far)) == (await store.call_stats("x", far, far))

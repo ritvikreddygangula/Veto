@@ -34,7 +34,7 @@ async def two() -> AsyncIterator[tuple[PolicyRuntime, PolicyRuntime, PostgresSto
     async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as conn:
         await conn.execute(
             "TRUNCATE calls, runs, feedback, policy_activations,"
-            " shadow_candidates, suggestions, policy_versions"
+            " shadow_candidates, suggestions, auto_settings, auto_activations, policy_versions"
         )
     engine = Engine.from_policy_set(load_policies("policies"))
     a, b = PolicyRuntime(engine, stores[0]), PolicyRuntime(engine, stores[1])

@@ -73,7 +73,12 @@ def _base_routes(rows: list[dict[str, Any]]) -> dict[tuple[str, str], Any]:
         ("GET", "/v1/policies/versions"): {"active": A, "versions": []},
         ("GET", f"/v1/policies/{A}"): {"version": A, "content": RULES},
         ("GET", "/v1/feedback"): {"feedback": rows},
+        ("GET", "/v1/auto"): {"tools": [_auto("issue_refund", "suggest")]},
     }
+
+
+def _auto(tool: str, mode: str) -> dict[str, Any]:
+    return {"tool": tool, "mode": mode, "limits": {}, "updated_by": "dana", "updated_at": None}
 
 
 def _made(**over: Any) -> dict[str, Any]:
@@ -149,6 +154,28 @@ def test_generate_posts_one_suggestion_with_its_gates(
     assert body["scope"]["equals"] == {"category": "damaged"}
     assert "damaged" in body["content"] and "version: 1" in body["content"]
     assert f"proposed {SID}" in capsys.readouterr().out
+
+
+def test_generate_skips_a_manual_tool_and_says_how_to_change_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    for tools in ([], [_auto("issue_refund", "manual")], [_auto("other", "suggest")]):
+        routes = _base_routes(_approvals())
+        routes[("GET", "/v1/auto")] = {"tools": tools}
+        routes[("POST", "/v1/suggestions")] = httpx.Response(201, json=_made())
+        seen = _serve(monkeypatch, routes)
+        assert main(["suggestions", "generate", "--traces", _traces(tmp_path)]) == 0
+        out = capsys.readouterr().out
+        assert (
+            "skipped issue_refund: manual mode (veto auto set issue_refund --mode suggest)" in out
+        )
+        assert not [r for r in seen if r.method == "POST"]
+    routes = _base_routes(_approvals())
+    routes[("GET", "/v1/auto")] = {"tools": [_auto("issue_refund", "bounded")]}
+    routes[("POST", "/v1/suggestions")] = httpx.Response(201, json=_made())
+    seen = _serve(monkeypatch, routes)
+    assert main(["suggestions", "generate", "--traces", _traces(tmp_path)]) == 0
+    assert len([r for r in seen if r.method == "POST"]) == 1
 
 
 def test_generate_says_why_a_group_was_skipped_and_posts_nothing(

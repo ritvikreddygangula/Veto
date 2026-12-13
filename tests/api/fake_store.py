@@ -155,6 +155,34 @@ class FakeStore:
     ) -> Any:
         raise NotFoundError(f"suggestion {suggestion_id} not found")
 
+    async def set_auto_setting(self, s: Any) -> Any:
+        return s
+
+    async def get_auto_setting(self, tool: str) -> Any:
+        return None
+
+    async def list_auto_settings(self) -> list[Any]:
+        return []
+
+    async def add_auto_activation(self, a: Any) -> Any:
+        return a
+
+    async def get_auto_activation(self, activation_id: str) -> Any:
+        raise NotFoundError(f"activation {activation_id} not found")
+
+    async def list_auto_activations(
+        self, tool: str | None = None, status: str | None = None, limit: int = 100
+    ) -> list[Any]:
+        return []
+
+    async def close_auto_activation(
+        self, activation_id: str, status: str, reason: str, outcome: dict[str, Any], at: Any
+    ) -> Any:
+        raise NotFoundError(f"activation {activation_id} not found")
+
+    async def call_stats(self, tool: str, start: Any, end: Any, version: str | None = None) -> Any:
+        raise NotImplementedError
+
     async def set_shadow_candidate(self, version: str | None, actor: str) -> Any:
         raise NotFoundError(f"policy version {version} not found")
 

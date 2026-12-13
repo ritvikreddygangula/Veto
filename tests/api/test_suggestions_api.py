@@ -1,6 +1,7 @@
 """Suggested rule changes are stored for review and checked again by the server (D-047, D-049)."""
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -9,7 +10,7 @@ import pytest
 from veto.api.app import create_app
 from veto.engine import Engine
 from veto.policy import parse_policies
-from veto.state import MemoryStore
+from veto.state import AutoSetting, MemoryStore
 
 ADMIN = {"Authorization": "Bearer adm"}
 
@@ -64,6 +65,13 @@ class Rig:
         return base
 
     async def create(self, **over: Any) -> httpx.Response:
+        if await self.store.get_auto_setting("refund") is None:  # no setting means manual (D-051)
+            await self.store.set_auto_setting(
+                AutoSetting("refund", "suggest", {}, "dana", datetime(2000, 1, 1, tzinfo=UTC))
+            )
+        return await self.post(over)
+
+    async def post(self, over: dict[str, Any]) -> httpx.Response:
         return await self.api.post("/v1/suggestions", headers=ADMIN, json=self.body(**over))
 
 
