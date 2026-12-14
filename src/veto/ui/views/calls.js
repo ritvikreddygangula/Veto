@@ -83,10 +83,14 @@ function receipt(r) {
       r.reviewer ? kv("Reviewed by", `${r.reviewer}${r.review_reason ? `: ${r.review_reason}` : ""}`) : null),
     h("h3", {}, "Why"),
     (r.violations || []).length
-      ? h("ul", { class: "recent" }, r.violations.map((v) => h("li", {}, h("span", {}, v.message || v.policy_id), h("span", { class: "muted mono" }, v.policy_id))))
+      ? h("ul", { class: "recent" }, r.violations.map((v) => h("li", {}, h("span", {}, v.message || v.policy_id, v.fix ? h("span", { class: "muted" }, ` Next step told to the agent: ${nextStep(v.fix)}`) : null), h("span", { class: "muted mono" }, v.policy_id))))
       : h("p", { class: "muted" }, "No rule fired."),
     (r.run_before || []).length ? [h("h3", {}, "Earlier in this run"), h("ul", { class: "recent" }, r.run_before.map((p) => h("li", {}, h("span", {}, p.tool), h("span", { class: "muted" }, pill(p.status)))))] : null,
     hist ? [h("h3", {}, `${ordinal(hist.nth)} ${hist.tool} from this user in ${hist.days} days`),
       h("p", { class: "muted" }, `${hist.counts.total} earlier calls${hist.amount_total !== null ? `, ${money(hist.amount_total)} in amounts` : ""}.`)] : null,
   ];
+}
+
+function nextStep(fix) {
+  return [fix.tool ? `call ${fix.tool}.` : "", fix.hint || ""].filter(Boolean).join(" ");
 }

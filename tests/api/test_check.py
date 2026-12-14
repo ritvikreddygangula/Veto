@@ -50,6 +50,10 @@ async def test_refund_without_lookup_is_block_with_violation_body(
                 "order_id in this run."
             ),
             "error": False,
+            "fix": {
+                "tool": "lookup_order",
+                "hint": "Look up this order first, then try the refund again.",
+            },
         }
     ]
 
