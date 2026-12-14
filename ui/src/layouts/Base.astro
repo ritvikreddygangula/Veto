@@ -4,7 +4,7 @@ import archivo from '../fonts/archivo-100_900-normal.woff2?url';
 import newsreader from '../fonts/newsreader-200_800-normal.woff2?url';
 import { away, links, path } from '../site';
 
-interface Props { title: string; description: string; current?: 'home' | 'start' | 'none' }
+interface Props { title: string; description: string; current?: 'home' | 'start' | 'docs' | 'none' }
 const { title, description, current = 'none' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const og = new URL(path('og.png'), Astro.site);
@@ -17,7 +17,7 @@ const ld = {
   programmingLanguage: 'Python',
   license: 'https://opensource.org/license/mit',
 };
-const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['GitHub', links.github]];
+const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['Docs', path('docs/')], ['GitHub', links.github]];
 ---
 <!doctype html>
 <html lang="en">
@@ -83,7 +83,7 @@ const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path
     <header class="top" data-top>
       <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
       <nav class="top__nav" aria-label="Main">
-        {nav.map(([label, href]) => <a class="link" href={href} {...away(href)}>{label}</a>)}
+        {nav.map(([label, href]) => <a class="link" href={href} aria-current={label === 'Docs' && current === 'docs' ? 'page' : undefined} {...away(href)}>{label}</a>)}
       </nav>
       <div class="top__end">
         <button type="button" class="theme" data-theme-toggle aria-label="Dark mode" aria-pressed="false"><i aria-hidden="true"></i></button

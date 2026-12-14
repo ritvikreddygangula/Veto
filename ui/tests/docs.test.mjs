@@ -1,0 +1,70 @@
+// The docs section of the built site, in a real browser. Run `npm run build` first.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { axe, docs, startSite } from './harness.mjs';
+
+let site;
+before(async () => { site = await startSite(); });
+after(async () => { await site?.stop(); });
+
+const pages = docs.groups.flatMap((g) => g.items.map((i) => i.href)).filter((h) => h.startsWith('/docs/'));
+
+test('there is a docs home and the nav says so', async () => {
+  assert.ok(pages.includes('/docs/'));
+  const { page, close } = await site.open('/');
+  assert.equal(await page.locator('.top__nav a', { hasText: 'Docs' }).count(), 1);
+  await close();
+});
+
+test('every docs page has one heading, a marked place in the sidebar, and nothing broken', async () => {
+  for (const path of pages) {
+    const { page, problems, status, close } = await site.open(path);
+    assert.equal(status, 200, path);
+    assert.equal(await page.locator('h1').count(), 1, `${path} h1`);
+    const links = await page.locator('nav[aria-label="Docs"] a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    for (const g of docs.groups) for (const i of g.items) assert.ok(links.includes(i.href), `${path} sidebar lacks ${i.href}`);
+    assert.equal(await page.locator('nav[aria-label="Docs"] a[aria-current="page"]').count(), 1, `${path} current`);
+    assert.deepEqual(problems, [], path);
+    await close();
+  }
+});
+
+test('the sidebar is reachable from the keyboard', async () => {
+  const { page, close } = await site.open('/docs/');
+  let reached = false;
+  for (let i = 0; i < 25 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate(() => !!document.activeElement?.closest('nav[aria-label="Docs"]'));
+  }
+  assert.ok(reached, 'Tab never reaches the docs sidebar');
+  await close();
+});
+
+test('docs pages read without JavaScript and do not scroll sideways on a phone', async () => {
+  for (const path of pages) {
+    const off = await site.open(path, { javaScriptEnabled: false });
+    assert.equal(await off.page.locator('h1').isVisible(), true, `${path} without JS`);
+    await off.close();
+    for (const width of [360, 390, 800]) {
+      const { page, close } = await site.open(path, { viewport: { width, height: 800 } });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(over <= 0, `${path} scrolls sideways by ${over}px at ${width}px`);
+      await close();
+    }
+  }
+});
+
+test('docs pages pass the accessibility checks in both themes', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    for (const path of pages) {
+      const { page, close } = await site.open(path, { colorScheme });
+      await page.addScriptTag({ content: axe });
+      const bad = await page.evaluate(async () => {
+        const r = await window.axe.run(document);
+        return r.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}`));
+      });
+      assert.deepEqual(bad, [], `${colorScheme} ${path}`);
+      await close();
+    }
+  }
+});
