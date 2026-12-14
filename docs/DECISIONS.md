@@ -400,3 +400,9 @@ Context: a held call is easier to judge with what the same user did before, and 
 Chosen: "user" is `context.user_id` (string, trusted context only); the window is 7 days; history never includes the held call, so `nth` is earlier calls plus one. Hints reuse `propose()` without its trace gate and are only shown, never applied.
 Reason: a count that includes the call itself reads wrong ("4th" for a 3rd). Cost: a user id sent as a number gets no history.
 Revisit when: a second identity field is needed.
+
+## D-059: Integrations live in the client package   (2026-12-14, integrations)
+Context: people use async code, the OpenAI and Anthropic tool loops, LangChain, LangGraph, CrewAI and MCP clients.
+Chosen: everything is in `veto-guard`, which keeps `httpx` as its only dependency. Async tools run the blocking client in a thread (no second HTTP client). Adapters import their framework inside the function and sit behind extras. The MCP proxy is `veto-mcp-proxy` in the SDK, speaks raw newline-delimited JSON-RPC (no `mcp` dependency) and fails closed: batches, repeated keys, unparsable lines and malformed `tools/call` are refused, never forwarded. Blocked and held calls become the tool result (`isError` for MCP), not an exception, so the model can tell its user.
+Reason: the proxy runs next to the MCP client, which is not where the server runs; a parser difference between the proxy and the real server is a way to slip a call past the check. Cost: a checked call's outcome is reported when its answer passes back, so a client that pipelines dependent calls may be checked before the earlier outcome is known. CrewAI is tested against a fake of its documented tool contract, not the real package.
+Revisit when: held MCP calls should wait for approval instead of answering at once.
