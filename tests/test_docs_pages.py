@@ -89,3 +89,16 @@ def test_links_work_on_the_site(slug: str) -> None:
             assert target.startswith(("https://", "http://", "mailto:")), (
                 f"{slug}: {target} is a path in the repository; link to GitHub instead"
             )
+
+
+def test_readme_links_every_docs_page_and_only_real_ones() -> None:
+    """The short README is the front door: each docs page is one link away, none is stale."""
+    site = "https://veto.ritvikreddy.dev"
+    readme = (ROOT / "README.md").read_text()
+    linked = set(re.findall(re.escape(site) + r"(/[^)\s\]]*)", readme))
+    pages = {i["href"] for g in NAV["groups"] for i in g["items"]}
+    assert pages - linked == set(), "docs pages the README does not link"
+    assert linked - pages - {"/numbers/"} == set(), "README links to pages that do not exist"
+    assert len(readme.splitlines()) <= 80
+    for local in re.findall(r"\]\((?!https?:|#)([^)]+)\)", readme):
+        assert (ROOT / local).exists(), local
