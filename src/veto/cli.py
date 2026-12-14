@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import sys
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import uvicorn
@@ -171,6 +171,17 @@ def _whole_number(name: str, raw: str | None, default: int) -> int:
     return int(raw)
 
 
+def _mode(raw: str | None) -> Literal["enforce", "observe"]:
+    """VETO_MODE: enforce (default) acts on decisions, observe records them and blocks nothing."""
+    if not raw:
+        return "enforce"
+    if raw == "enforce":
+        return "enforce"
+    if raw == "observe":
+        return "observe"
+    raise ValueError(f'VETO_MODE must be "enforce" or "observe", got {raw!r}')
+
+
 def _serve(
     addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
@@ -192,6 +203,7 @@ def _serve(
         suggest_min_shadow = _whole_number(
             "VETO_SUGGEST_MIN_SHADOW", os.environ.get("VETO_SUGGEST_MIN_SHADOW"), 20
         )
+        mode = _mode(os.environ.get("VETO_MODE"))
         if webhook:
             parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
         if public_url:
@@ -265,6 +277,7 @@ def _serve(
                 policy_poll_seconds=poll_seconds,
                 suggest_min_shadow=suggest_min_shadow,
                 auto_poll_seconds=auto_poll,
+                mode=mode,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
             ),
             host=host,

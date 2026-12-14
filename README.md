@@ -73,6 +73,16 @@ except (VetoBlocked, ApprovalRequired) as exc:
 
 If Veto is down, guarded tools raise `VetoUnavailable` (or run unchecked with `fail_mode="open"`).
 
+## Observe first
+
+Not ready to block anything? Start the server with `VETO_MODE=observe`. Every call runs, Veto records what the rules would have decided, and nothing is blocked or held:
+
+```bash
+VETO_MODE=observe uv run veto serve
+```
+
+`POST /v1/check` then answers `allow` with the same `violations` and `"observed": "block"` (or `"require_approval"`). The SDK logs "issue_refund would have been blocked (observe mode): ..." and runs the tool. No approval is created and no webhook fires. Later rules see an observed call as having run, because it did. Switch to the default `VETO_MODE=enforce` when the log looks right.
+
 ## Approvals
 
 A rule with `effect: require_approval` holds the call until a person decides. Start the server with an admin token, then answer from a second terminal:

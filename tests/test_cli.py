@@ -145,6 +145,7 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "VETO_CONTEXT_TOKEN",
         "VETO_SUGGEST_MIN_SHADOW",
         "VETO_AUTO_POLL",
+        "VETO_MODE",
     ):
         monkeypatch.delenv(name, raising=False)
     assert main(["serve", "--addr", "127.0.0.1:18080", "--policies", "./policies"]) == 0
@@ -156,6 +157,7 @@ def test_serve_without_webhook_or_token_passes_none(monkeypatch: pytest.MonkeyPa
         "feedback_redact": (),
         "policy_poll_seconds": 3.0,
         "auto_poll_seconds": 30.0,
+        "mode": "enforce",
     }
 
 

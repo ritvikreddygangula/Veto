@@ -37,8 +37,10 @@ async def test_refund_without_lookup_is_block_with_violation_body(
         "violations",
         "policy_version",
         "latency_us",
+        "observed",
     }
     assert body["decision"] == "block"
+    assert body["observed"] is None
     assert body["violations"] == [
         {
             "policy_id": "refund-requires-order-lookup",

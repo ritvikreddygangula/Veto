@@ -144,6 +144,7 @@ def check_json(rec: CallRecord) -> dict[str, Any]:
         "violations": [violation_json(v) for v in rec.violations],
         "policy_version": rec.policy_version,
         "latency_us": rec.latency_us,
+        "observed": rec.observed_decision,
     }
 
 

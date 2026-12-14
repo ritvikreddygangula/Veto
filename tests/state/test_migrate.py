@@ -22,6 +22,7 @@ def test_migrations_ship_in_package() -> None:
     assert "006_shadow.sql" in names
     assert "007_suggestions.sql" in names
     assert "008_auto.sql" in names
+    assert "009_observed.sql" in names
 
 
 async def _connect() -> psycopg.AsyncConnection:
@@ -52,6 +53,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
             "006_shadow.sql",
             "007_suggestions.sql",
             "008_auto.sql",
+            "009_observed.sql",
         ]
         assert await migrate(conn) == []
         rows = await (await conn.execute("SELECT filename FROM schema_migrations")).fetchall()
@@ -64,6 +66,7 @@ async def test_migrate_applies_once_and_records(empty_db: None) -> None:
         ("006_shadow.sql",),
         ("007_suggestions.sql",),
         ("008_auto.sql",),
+        ("009_observed.sql",),
     ]
 
 
@@ -117,6 +120,7 @@ async def test_concurrent_migrate_is_safe(empty_db: None) -> None:
             "006_shadow.sql",
             "007_suggestions.sql",
             "008_auto.sql",
+            "009_observed.sql",
         ],
     ]
 
