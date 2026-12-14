@@ -95,6 +95,17 @@ VETO_MODE=observe uv run veto serve
 
 `POST /v1/check` then answers `allow` with the same `violations` and `"observed": "block"` (or `"require_approval"`). The SDK logs "issue_refund would have been blocked (observe mode): ..." and runs the tool. No approval is created and no webhook fires. Later rules see an observed call as having run, because it did. Switch to the default `VETO_MODE=enforce` when the log looks right.
 
+## Dashboard
+
+Open `http://127.0.0.1:8090/ui` (the server's own address) and sign in with a name and the `VETO_ADMIN_TOKEN` from `.env`. The token stays in that browser tab and is never put in a URL.
+
+- **Held**: each call waiting for a person, with what that user did in the last 7 days ("3rd issue_refund from cust_maya"). That needs `context.user_id` sent from your backend with the context token. Approve, deny, or "Approve all like this".
+- **Calls**: every check, filterable, with a receipt for each. In observe mode a call shows "would have been blocked".
+- **Rules**: versions, a diff against the active one, activate or roll back.
+- **Suggestions**: proposed rules, hints from decisions you repeat (shown, never applied), and the auto-activation settings.
+
+The files are plain HTML, CSS and JavaScript inside the package: no build step, no CDN, and a CSP of `default-src 'self'`.
+
 ## Approvals
 
 A rule with `effect: require_approval` holds the call until a person decides. Start the server with an admin token, then answer from a second terminal:

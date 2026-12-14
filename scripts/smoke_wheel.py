@@ -68,6 +68,12 @@ def main(wheel: str) -> int:
                 print(f"expected block, got {decision}", file=sys.stderr)
                 return 1
             print("ok: a refund of 900 was blocked by the bundled starter rules")
+            with urllib.request.urlopen(f"{base}/ui", timeout=5) as page:
+                csp = page.headers.get("content-security-policy", "")
+                if "default-src 'self'" not in csp or b"/ui/app.js" not in page.read():
+                    print("dashboard missing or CSP weak", file=sys.stderr)
+                    return 1
+            print("ok: /ui is served with a strict CSP")
             return 0
         finally:
             server.terminate()
