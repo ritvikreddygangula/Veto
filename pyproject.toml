@@ -1,6 +1,6 @@
 [project]
-name = "veto"
-version = "0.0.1"
+name = "veto-server"
+version = "0.1.0"
 description = "Deterministic policy checks for AI agent tool calls."
 readme = "README.md"
 license = "MIT"
@@ -20,6 +20,7 @@ dependencies = [
 
 [project.scripts]
 veto = "veto.cli:main"
+veto-server = "veto.cli:main"
 
 [dependency-groups]
 dev = [

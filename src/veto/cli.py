@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.resources
 import ipaddress
 import json
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -78,7 +80,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--addr", default=os.environ.get("VETO_ADDR") or DEFAULT_ADDR)
-    serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
+    serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or None)
     serve.add_argument("--store", default=os.environ.get("VETO_STORE") or DEFAULT_STORE)
     serve.add_argument(
         "--database-url",
@@ -171,6 +173,19 @@ def _whole_number(name: str, raw: str | None, default: int) -> int:
     return int(raw)
 
 
+def bundled_policies() -> Path:
+    """The starter rules that ship inside the package."""
+    return Path(str(importlib.resources.files("veto") / "starter"))
+
+
+def resolve_policies(arg: str | None, cwd: Path) -> Path:
+    """The rules folder: an explicit one, else ./policies, else the bundled starter rules."""
+    if arg:
+        return Path(arg)
+    local = cwd / DEFAULT_POLICIES
+    return local if local.is_dir() else bundled_policies()
+
+
 def _mode(raw: str | None) -> Literal["enforce", "observe"]:
     """VETO_MODE: enforce (default) acts on decisions, observe records them and blocks nothing."""
     if not raw:
@@ -183,7 +198,7 @@ def _mode(raw: str | None) -> Literal["enforce", "observe"]:
 
 
 def _serve(
-    addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
+    addr: str, policies: str | None, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
     try:
         host, port = parse_addr(addr)
@@ -235,7 +250,9 @@ def _serve(
     if admin_token is None:
         log.warning("VETO_ADMIN_TOKEN is not set: approving or denying held calls is disabled")
     try:
-        engine = Engine.from_policy_set(load_policies(policies), slow_eval_warn_ms=slow_ms)
+        chosen = resolve_policies(policies, Path.cwd())
+        log.info("rules: %s", chosen)
+        engine = Engine.from_policy_set(load_policies(chosen), slow_eval_warn_ms=slow_ms)
     except PolicyError as exc:
         print(f"veto serve: {exc}", file=sys.stderr)
         return 2

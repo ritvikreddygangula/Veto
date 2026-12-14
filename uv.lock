@@ -1439,8 +1439,19 @@ wheels = [
 ]
 
 [[package]]
-name = "veto"
-version = "0.0.1"
+name = "veto-guard"
+version = "0.3.0"
+source = { editable = "sdk/python" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx" }]
+
+[[package]]
+name = "veto-server"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "cel-expr-python" },
@@ -1496,14 +1507,3 @@ dev = [
     { name = "types-pyyaml" },
     { name = "veto-guard", editable = "sdk/python" },
 ]
-
-[[package]]
-name = "veto-guard"
-version = "0.3.0"
-source = { editable = "sdk/python" }
-dependencies = [
-    { name = "httpx" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "httpx" }]
