@@ -55,6 +55,14 @@ def make_guard(
                     "Veto unavailable, running %s unchecked (fail_mode=open): %s", name, exc
                 )
                 return fn(*args, **kwargs)
+            if decision.observed:
+                reasons = " ".join(v.message for v in decision.violations)
+                log.warning(
+                    "%s would have been %s (observe mode): %s",
+                    name,
+                    "blocked" if decision.observed == "block" else "held for approval",
+                    reasons or "no reason given",
+                )
             if decision.decision == "block":
                 raise VetoBlocked(decision.violations, decision.call_id, name)
             if decision.decision == "require_approval":

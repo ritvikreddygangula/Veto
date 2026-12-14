@@ -43,6 +43,8 @@ class Decided:
 
     decision: Decision
     latency_us: int
+    # What the rules said when observe mode let the call through anyway (D-055).
+    observed: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +109,7 @@ class CallRecord:
     reviewed_at: datetime | None = None
     context: dict[str, Any] = field(default_factory=dict)
     shadow: ShadowResult | None = None
+    observed_decision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

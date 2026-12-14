@@ -46,7 +46,7 @@ from veto.state.shadow_report import build_report
 _CALL_COLUMNS = (
     "call_id, run_id, seq, tool, args, decision, violations, policy_version, status, result,"
     " idempotency_key, latency_us, created_at, reported_at, reviewer, review_reason, reviewed_at,"
-    " context, shadow"
+    " context, shadow, observed_decision"
 )
 
 
@@ -169,11 +169,12 @@ class PostgresStore:
                 latency_us=decided.latency_us,
                 created_at=self._clock(),
                 reported_at=None,
+                observed_decision=decided.observed,
             )
             await conn.execute(
                 f"INSERT INTO calls ({_CALL_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " NULL, NULL, NULL, %s, NULL)",
+                " NULL, NULL, NULL, %s, NULL, %s)",
                 (
                     record.call_id,
                     record.run_id,
@@ -190,6 +191,7 @@ class PostgresStore:
                     record.created_at,
                     None,
                     Jsonb(record.context),
+                    record.observed_decision,
                 ),
             )
             return record, False
@@ -820,6 +822,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         reviewed_at,
         context,
         shadow,
+        observed_decision,
     ) = row
     return CallRecord(
         call_id=call_id,
@@ -841,6 +844,7 @@ def _record(row: Sequence[Any]) -> CallRecord:
         reviewed_at=None if reviewed_at is None else _utc(reviewed_at),
         context=context,
         shadow=None if shadow is None else _shadow(shadow),
+        observed_decision=observed_decision,
     )
 
 

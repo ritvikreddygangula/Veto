@@ -43,6 +43,8 @@ class Decision:
     violations: list[Violation]
     policy_version: str
     latency_us: int
+    # In observe mode the server answers allow and names what the rules decided here.
+    observed: str | None = None
 
     @property
     def allowed(self) -> bool:
@@ -231,6 +233,14 @@ def _parse_status(resp: httpx.Response) -> tuple[str, str]:
     return status, reason
 
 
+def _observed(value: object) -> str | None:
+    if value is None:
+        return None
+    if value not in ("block", "require_approval"):
+        raise TypeError(f"observed {value!r}")
+    return str(value)
+
+
 def _parse_decision(resp: httpx.Response) -> Decision:
     try:
         data = resp.json()
@@ -250,6 +260,7 @@ def _parse_decision(resp: httpx.Response) -> Decision:
             ],
             policy_version=_typed(data["policy_version"], str),
             latency_us=_typed(data["latency_us"], int),
+            observed=_observed(data.get("observed")),
         )
     except (ValueError, KeyError, TypeError) as exc:
         raise VetoUnavailable(f"unexpected response from Veto: {exc!r}") from None

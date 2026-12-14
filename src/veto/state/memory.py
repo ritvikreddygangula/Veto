@@ -117,6 +117,7 @@ class MemoryStore:
                 result={},
                 idempotency_key=inp.idempotency_key,
                 latency_us=decided.latency_us,
+                observed_decision=decided.observed,
                 created_at=self._clock(),
                 reported_at=None,
             )

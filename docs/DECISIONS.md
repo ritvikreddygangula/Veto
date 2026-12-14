@@ -376,3 +376,15 @@ Chosen: for `watch_minutes` after an automatic activation, each pass compares th
 Reason: error rate is the plain signal, the mix shift catches a scope that matches more than the shadow run showed. Cost: a quiet tool is not proven safe, only unjudged; thresholds are the admin's to tune.
 Revisit when: tools report richer outcomes than succeeded or failed.
 
+
+## D-055: Observe mode   (2026-12-14, easy start)
+Context: nobody turns blocking on in production on day one; they want to see what the rules would do first.
+Chosen: `VETO_MODE=observe` is applied in the API's decide callback, not in the engine. A call the rules would block or hold is stored with `decision = allow` and `observed_decision = block | require_approval` (migration 009); `/v1/check` answers `allow`, keeps the `violations`, and adds `observed`. `warn` is unchanged. No approval is created and no webhook fires.
+Reason: the engine and the stores keep one meaning of "decision", and every existing reader (history, approvals, feedback) behaves as if the call really ran, because it did. Cost: an observed call counts in `history`, so later rules see it; the old SDK ignores `observed` and only lacks the log line.
+Revisit when: a per-tool switch is wanted (observe one tool, enforce the rest).
+
+## D-056: One folder to start in   (2026-12-14, easy start)
+Context: the server could only be run from a git clone with `make`.
+Chosen: the distribution is `veto-server` (`veto` is another project on PyPI), with console scripts `veto` and `veto-server`; the starter rules ship inside the wheel (`veto/starter/`, kept identical to `policies/starter.yaml` by a test); `veto serve` uses `--policies`, else `./policies`, else the bundled rules. `veto init` writes the rules and a `.env` (mode 0600, random admin token), and every command except `init` reads `./.env` without overriding variables already set.
+Reason: `pip install` plus two commands has to work in an empty folder. Cost: a stray `.env` in the current folder changes CLI defaults; the two starter files must be edited together.
+Revisit when: more than one starter rule set exists.

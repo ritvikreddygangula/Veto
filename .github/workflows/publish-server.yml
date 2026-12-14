@@ -1,0 +1,103 @@
+# Publish veto-server to PyPI with Trusted Publishing: no API token exists anywhere.
+# Release: bump version in pyproject.toml and merge. The run waits in the `pypi` environment
+# until a reviewer approves it in the Actions tab, then tags the commit veto-server-v<version>.
+# A version already on PyPI is skipped, so server changes merged without a bump publish nothing.
+# After the tag, the Docker image is built, smoke-tested and pushed (publish-image.yml).
+name: publish-server
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "pyproject.toml", "policies/**", ".github/workflows/publish-server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-server
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version already on PyPI?
+        id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/veto-server/$version/json")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$status" = "404" ]; then
+            echo "veto-server $version is not on PyPI yet: publishing"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = "200" ]; then
+            echo "veto-server $version is already on PyPI: nothing to publish"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "PyPI answered $status for veto-server $version" >&2
+            exit 1
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Test the server
+        run: make install && make test
+      - name: Build
+        run: uv build --out-dir dist
+      - name: A clean install blocks a bad call from an empty folder
+        run: python3 scripts/smoke_wheel.py dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/veto-server/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  tag:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag the release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          git tag "veto-server-v${VERSION}" "$GITHUB_SHA"
+          git push origin "veto-server-v${VERSION}"
+
+  image:
+    needs: [check, tag]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-image.yml
+    with:
+      version: ${{ needs.check.outputs.version }}

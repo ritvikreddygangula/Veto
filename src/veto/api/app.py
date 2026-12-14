@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from time import perf_counter_ns
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -67,6 +69,7 @@ def create_app(
     context_token: str | None = None,
     suggest_min_shadow: int = 20,
     auto_poll_seconds: float = 0.0,
+    mode: Literal["enforce", "observe"] = "enforce",
 ) -> FastAPI:
     """Build the Veto app. Interactive docs are off. Only admin endpoints need a token."""
 
@@ -148,7 +151,12 @@ def create_app(
         def decide(state: RunState) -> Decided:
             seen.append(state)
             decision = live.evaluate(call, state, now)
-            return Decided(decision, (perf_counter_ns() - t0) // 1000)
+            observed = None
+            if mode == "observe" and decision.decision != "allow":
+                # Let it through, keep the reasons, remember what the rules said (D-055).
+                observed = decision.decision
+                decision = dataclasses.replace(decision, decision="allow")
+            return Decided(decision, (perf_counter_ns() - t0) // 1000, observed)
 
         inp = CheckInput(
             body.run_id, body.agent_id, body.tool, body.args, body.idempotency_key, context

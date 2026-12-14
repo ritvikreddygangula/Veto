@@ -14,7 +14,19 @@ issue_refund("A-1001", 900.0)  # raises VetoBlocked: no lookup of A-1001 first, 
 
 About 14 µs per check, and 488 of 488 labeled test calls decided correctly ([benchmarks](docs/BENCHMARKS.md), [eval log](docs/EVAL_LOG.md)).
 
-## Try it
+## Quick start
+
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). No clone.
+
+```bash
+mkdir my-agent && cd my-agent
+uvx --from veto-server veto init      # rules in ./policies and an admin token in ./.env
+uvx --from veto-server veto serve     # Veto on 127.0.0.1:8080
+```
+
+`veto init` prints the four lines to put in front of a tool in your agent (`pip install veto-guard`). To watch before you block anything, start the server with `VETO_MODE=observe` ([Observe first](#observe-first)).
+
+## Try it from a clone
 
 Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
@@ -72,6 +84,16 @@ except (VetoBlocked, ApprovalRequired) as exc:
 ```
 
 If Veto is down, guarded tools raise `VetoUnavailable` (or run unchecked with `fail_mode="open"`).
+
+## Observe first
+
+Not ready to block anything? Start the server with `VETO_MODE=observe`. Every call runs, Veto records what the rules would have decided, and nothing is blocked or held:
+
+```bash
+VETO_MODE=observe uv run veto serve
+```
+
+`POST /v1/check` then answers `allow` with the same `violations` and `"observed": "block"` (or `"require_approval"`). The SDK logs "issue_refund would have been blocked (observe mode): ..." and runs the tool. No approval is created and no webhook fires. Later rules see an observed call as having run, because it did. Switch to the default `VETO_MODE=enforce` when the log looks right.
 
 ## Approvals
 

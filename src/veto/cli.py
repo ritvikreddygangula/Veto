@@ -4,22 +4,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.resources
 import ipaddress
 import json
 import logging
 import os
 import sys
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import httpx
 import uvicorn
 
-from veto import approvals_cli, auto_cli, feedback_cli, policies_cli, shadow_cli, suggestions_cli
+from veto import (
+    approvals_cli,
+    auto_cli,
+    feedback_cli,
+    init_cli,
+    policies_cli,
+    shadow_cli,
+    suggestions_cli,
+)
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
 from veto.assist.suggest import suggest
 from veto.config import parse_duration_ms
+from veto.dotenv import load_dotenv
 from veto.engine import Engine
 from veto.feedback import parse_redact_paths
 from veto.logging import configure_logging
@@ -78,7 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--addr", default=os.environ.get("VETO_ADDR") or DEFAULT_ADDR)
-    serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or DEFAULT_POLICIES)
+    serve.add_argument("--policies", default=os.environ.get("VETO_POLICIES") or None)
     serve.add_argument("--store", default=os.environ.get("VETO_STORE") or DEFAULT_STORE)
     serve.add_argument(
         "--database-url",
@@ -126,6 +137,7 @@ def _build_parser() -> argparse.ArgumentParser:
     feedback_cli.add_parser(sub)
     policies_cli.add_parser(sub)
     shadow_cli.add_parser(sub)
+    init_cli.add_parser(sub)
     suggestions_cli.add_parser(sub)
     auto_cli.add_parser(sub)
     return parser
@@ -171,8 +183,32 @@ def _whole_number(name: str, raw: str | None, default: int) -> int:
     return int(raw)
 
 
+def bundled_policies() -> Path:
+    """The starter rules that ship inside the package."""
+    return Path(str(importlib.resources.files("veto") / "starter"))
+
+
+def resolve_policies(arg: str | None, cwd: Path) -> Path:
+    """The rules folder: an explicit one, else ./policies, else the bundled starter rules."""
+    if arg:
+        return Path(arg)
+    local = cwd / DEFAULT_POLICIES
+    return local if local.is_dir() else bundled_policies()
+
+
+def _mode(raw: str | None) -> Literal["enforce", "observe"]:
+    """VETO_MODE: enforce (default) acts on decisions, observe records them and blocks nothing."""
+    if not raw:
+        return "enforce"
+    if raw == "enforce":
+        return "enforce"
+    if raw == "observe":
+        return "observe"
+    raise ValueError(f'VETO_MODE must be "enforce" or "observe", got {raw!r}')
+
+
 def _serve(
-    addr: str, policies: str, store_kind: str, database_url: str | None, slow_eval_warn: str
+    addr: str, policies: str | None, store_kind: str, database_url: str | None, slow_eval_warn: str
 ) -> int:
     try:
         host, port = parse_addr(addr)
@@ -192,6 +228,7 @@ def _serve(
         suggest_min_shadow = _whole_number(
             "VETO_SUGGEST_MIN_SHADOW", os.environ.get("VETO_SUGGEST_MIN_SHADOW"), 20
         )
+        mode = _mode(os.environ.get("VETO_MODE"))
         if webhook:
             parse_http_url(webhook, "VETO_APPROVAL_WEBHOOK")
         if public_url:
@@ -223,7 +260,9 @@ def _serve(
     if admin_token is None:
         log.warning("VETO_ADMIN_TOKEN is not set: approving or denying held calls is disabled")
     try:
-        engine = Engine.from_policy_set(load_policies(policies), slow_eval_warn_ms=slow_ms)
+        chosen = resolve_policies(policies, Path.cwd())
+        log.info("rules: %s", chosen)
+        engine = Engine.from_policy_set(load_policies(chosen), slow_eval_warn_ms=slow_ms)
     except PolicyError as exc:
         print(f"veto serve: {exc}", file=sys.stderr)
         return 2
@@ -265,6 +304,7 @@ def _serve(
                 policy_poll_seconds=poll_seconds,
                 suggest_min_shadow=suggest_min_shadow,
                 auto_poll_seconds=auto_poll,
+                mode=mode,
                 notifier=WebhookNotifier(webhook, public_url=public_url) if webhook else None,
             ),
             host=host,
@@ -397,7 +437,14 @@ def _test(
 
 
 def main(argv: list[str] | None = None) -> int:
+    words = sys.argv[1:] if argv is None else argv
+    if not words or words[0] != "init":
+        load_dotenv(
+            Path.cwd() / ".env"
+        )  # before the parser reads its defaults from the environment
     args = _build_parser().parse_args(argv)
+    if args.command == "init":
+        return init_cli.run_init(args)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
     if args.command == "policies":
