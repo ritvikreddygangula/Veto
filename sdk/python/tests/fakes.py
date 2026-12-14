@@ -30,9 +30,20 @@ def decision_body(
 
 
 def violation(
-    policy_id: str = "p1", message: str = "nope", effect: str = "block"
+    policy_id: str = "p1",
+    message: str = "nope",
+    effect: str = "block",
+    fix: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    return {"policy_id": policy_id, "effect": effect, "message": message, "error": False}
+    out: dict[str, Any] = {
+        "policy_id": policy_id,
+        "effect": effect,
+        "message": message,
+        "error": False,
+    }
+    if fix is not None:
+        out["fix"] = fix
+    return out
 
 
 @dataclass

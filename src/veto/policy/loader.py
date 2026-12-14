@@ -6,11 +6,13 @@ from typing import Any, cast, get_args
 import yaml
 
 from veto.policy.errors import PolicyError
-from veto.policy.models import Effect, OnError, Policy, PolicySet
+from veto.policy.models import Effect, Fix, OnError, Policy, PolicySet
 
 _ID_RE = re.compile(r"[a-z0-9_-]+")
+_FIX_TOOL_RE = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+MAX_HINT_CHARS = 300
 _KEYS = frozenset(
-    {"id", "description", "tools", "effect", "violation", "message", "on_error", "locked"}
+    {"id", "description", "tools", "effect", "violation", "message", "on_error", "locked", "fix"}
 )
 _EFFECTS: tuple[str, ...] = get_args(Effect)
 _ON_ERRORS: tuple[str, ...] = get_args(OnError)
@@ -182,6 +184,8 @@ def _parse_policy(name: str, index: int, entry: Any) -> Policy:
     if type(locked) is not bool:
         raise PolicyError(name, pid, "'locked' must be true or false")
 
+    fix = _parse_fix(name, pid, entry["fix"]) if "fix" in entry else None
+
     return Policy(
         id=pid,
         description=description,
@@ -192,4 +196,26 @@ def _parse_policy(name: str, index: int, entry: Any) -> Policy:
         on_error=cast(OnError, on_error),
         source=name,
         locked=locked,
+        fix=fix,
     )
+
+
+def _parse_fix(name: str, pid: str, raw: Any) -> Fix:
+    if not isinstance(raw, dict):
+        raise PolicyError(name, pid, "'fix' must be a mapping with 'tool' and/or 'hint'")
+    for key in raw:
+        if key not in ("tool", "hint"):
+            raise PolicyError(name, pid, f"'fix': unknown key '{key}'")
+    tool, hint = raw.get("tool", ""), raw.get("hint", "")
+    if "tool" in raw and (not isinstance(tool, str) or not _FIX_TOOL_RE.fullmatch(tool)):
+        raise PolicyError(name, pid, "'fix.tool' must be a tool name ([A-Za-z0-9_.:-], 1-128)")
+    if "hint" in raw:
+        if not isinstance(hint, str) or hint.strip() == "":
+            raise PolicyError(name, pid, "'fix.hint' must be a non-empty string")
+        if any(ord(ch) < 32 for ch in hint) or "\u2028" in hint or "\u2029" in hint:
+            raise PolicyError(name, pid, "'fix.hint' must be one line")
+        if len(hint) > MAX_HINT_CHARS:
+            raise PolicyError(name, pid, f"'fix.hint' is over {MAX_HINT_CHARS} characters")
+    if not tool and not hint:
+        raise PolicyError(name, pid, "'fix' needs at least one of 'tool' or 'hint'")
+    return Fix(tool=tool, hint=hint)

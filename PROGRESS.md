@@ -763,3 +763,8 @@ Only real measurements, with the command, date and hardware.
 - Also fixed: tests ignore a `.env` in the repo root (a `veto init` in a clone broke 8 CLI tests).
 - Your steps: push, merge. Merging publishes `veto-guard` 0.4.0 (publish-sdk runs on a version bump).
 
+### 2026-12-14: Next step on a rule (`feat/rule-fix-hint`)
+- Rules take an optional `fix: {tool, hint}`; it rides on violations through `/v1/check`, both stores and the admin receipt (and the dashboard drawer); `veto-guard` 0.5.0 `for_model()` says "Next step: call lookup_order. ..." Starter rule `refund-requires-order-lookup` has one. D-060.
+- Live check with local qwen2.5:7b: after a blocked refund the model called `lookup_order` 8 of 8 times with the fix, 0 of 8 without.
+- Your steps: push, merge. Merging publishes `veto-guard` 0.5.0. Server `veto-server` is not bumped.
+

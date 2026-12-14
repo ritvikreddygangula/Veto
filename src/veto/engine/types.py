@@ -49,6 +49,7 @@ class Violation:
     effect: str
     message: str
     error: bool
+    fix: dict[str, str] | None = None  # the rule's next step for the agent, if it has one
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,11 +27,20 @@ BACKOFF = (0.05, 0.1)
 
 
 @dataclass(frozen=True)
+class Fix:
+    """The rule's next step for an agent that was stopped: a tool to call and/or a hint."""
+
+    tool: str = ""
+    hint: str = ""
+
+
+@dataclass(frozen=True)
 class Violation:
     policy_id: str
     effect: str
     message: str
     error: bool
+    fix: Fix | None = None
 
 
 @dataclass(frozen=True)
@@ -233,6 +242,16 @@ def _parse_status(resp: httpx.Response) -> tuple[str, str]:
     return status, reason
 
 
+def _fix(value: object) -> Fix | None:
+    """A hint is advice, so an odd one is ignored rather than failing the check."""
+    if not isinstance(value, dict):
+        return None
+    tool, hint = value.get("tool", ""), value.get("hint", "")
+    if not isinstance(tool, str) or not isinstance(hint, str) or not (tool or hint):
+        return None
+    return Fix(tool=tool, hint=hint)
+
+
 def _observed(value: object) -> str | None:
     if value is None:
         return None
@@ -255,6 +274,7 @@ def _parse_decision(resp: httpx.Response) -> Decision:
                     effect=_typed(v["effect"], str),
                     message=_typed(v["message"], str),
                     error=_typed(v["error"], bool),
+                    fix=_fix(v.get("fix")),
                 )
                 for v in _typed(data["violations"], list)
             ],

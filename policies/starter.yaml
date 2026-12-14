@@ -9,6 +9,9 @@ policies:
       has(h.args.order_id) && has(call.args.order_id) &&
       h.args.order_id == call.args.order_id)
     message: issue_refund called without a successful lookup_order for the same order_id in this run.
+    fix:
+      tool: lookup_order
+      hint: Look up this order first, then try the refund again.
 
   - id: refund-amount-cap
     description: Refunds above 500 are never allowed.

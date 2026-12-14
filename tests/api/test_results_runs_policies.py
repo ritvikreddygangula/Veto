@@ -158,7 +158,7 @@ async def test_get_run_shows_violations_for_blocked_call(client: httpx.AsyncClie
     call = (await client.get("/v1/runs/run_1")).json()["calls"][0]
     assert (call["decision"], call["status"]) == ("block", "blocked")
     assert call["violations"][0]["policy_id"] == "refund-requires-order-lookup"
-    assert set(call["violations"][0]) == {"policy_id", "effect", "message", "error"}
+    assert set(call["violations"][0]) == {"policy_id", "effect", "message", "error", "fix"}
 
 
 async def test_get_unknown_run_404(client: httpx.AsyncClient) -> None:

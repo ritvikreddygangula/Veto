@@ -7,7 +7,7 @@ from typing import Literal
 
 from veto.policy.models import Policy, PolicySet
 
-_FIELDS = ("description", "tools", "effect", "violation", "message", "on_error", "locked")
+_FIELDS = ("description", "tools", "effect", "violation", "message", "on_error", "locked", "fix")
 
 
 @dataclass(frozen=True, slots=True)

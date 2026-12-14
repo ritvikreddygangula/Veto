@@ -37,6 +37,8 @@ def _entry(p: Policy) -> dict[str, Any]:
         entry["on_error"] = p.on_error
     if p.locked:
         entry["locked"] = True
+    if p.fix is not None:
+        entry["fix"] = p.fix.as_dict()
     return entry
 
 

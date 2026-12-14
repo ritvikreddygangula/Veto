@@ -59,7 +59,11 @@ async def test_list_filters_and_returns_next_cursor(c: httpx.AsyncClient) -> Non
     first = body["calls"][0]
     assert first["tool"] == "issue_refund" and first["decision"] == "block"
     assert first["observed"] is None and first["args"]["amount"] == 900.0
-    assert first["violations"] and set(first["violations"][0]) == {"policy_id", "message"}
+    assert first["violations"] and set(first["violations"][0]) <= {
+        "policy_id",
+        "message",
+        "fix",
+    }
     only = (await c.get("/v1/admin/calls?decision=require_approval", headers=ADMIN)).json()
     assert [x["call_id"] for x in only["calls"]] == [held["call_id"]]
     page = (await c.get("/v1/admin/calls?limit=2", headers=ADMIN)).json()

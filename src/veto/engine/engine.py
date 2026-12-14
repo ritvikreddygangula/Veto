@@ -187,5 +187,6 @@ class Engine:
                 if policy.on_error == "violate":
                     out.append(Violation(policy.id, policy.effect, policy.message, True))
             elif violated:
-                out.append(Violation(policy.id, policy.effect, policy.message, False))
+                fix = policy.fix.as_dict() if policy.fix is not None else None
+                out.append(Violation(policy.id, policy.effect, policy.message, False, fix))
         return out

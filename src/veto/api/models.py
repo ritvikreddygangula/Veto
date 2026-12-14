@@ -132,7 +132,15 @@ def rfc3339(value: datetime) -> str:
 
 
 def violation_json(v: Violation) -> dict[str, Any]:
-    return {"policy_id": v.policy_id, "effect": v.effect, "message": v.message, "error": v.error}
+    out: dict[str, Any] = {
+        "policy_id": v.policy_id,
+        "effect": v.effect,
+        "message": v.message,
+        "error": v.error,
+    }
+    if v.fix:
+        out["fix"] = v.fix
+    return out
 
 
 def check_json(rec: CallRecord) -> dict[str, Any]:
