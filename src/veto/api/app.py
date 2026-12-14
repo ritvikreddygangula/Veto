@@ -21,6 +21,7 @@ from veto.api.auto import install_auto_routes
 from veto.api.body import parse_body
 from veto.api.context import make_context_guard
 from veto.api.errors import ApiError, install_error_handlers, store_errors
+from veto.api.hints import install_hint_routes
 from veto.api.history import HISTORY_DAYS, user_history
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
@@ -361,4 +362,5 @@ def create_app(
     install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
     install_auto_routes(app, store, admin, promoter, clock)
     install_admin_call_routes(app, store, admin, feedback_redact, clock)
+    install_hint_routes(app, runtime, store, admin)
     return app
