@@ -68,3 +68,13 @@ test('docs pages pass the accessibility checks in both themes', async () => {
     }
   }
 });
+
+test('the quickstart shows exactly the blocks CI runs', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const quick = JSON.parse(await readFile(new URL('../src/data/quickstart.json', import.meta.url), 'utf8'));
+  const want = quick.steps.flatMap((s) => s.blocks.map((b) => b.code.trim()));
+  const { page, close } = await site.open('/start/');
+  const shown = await page.locator('.steps pre').evaluateAll((pres) => pres.map((p) => p.innerText.replace(/\n$/, '').trim()));
+  assert.deepEqual(shown.map((t) => t.replace(/\s+/g, ' ')), want.map((t) => t.replace(/\s+/g, ' ')));
+  await close();
+});
