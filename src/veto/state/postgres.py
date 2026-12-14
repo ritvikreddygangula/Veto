@@ -745,7 +745,15 @@ def _utc(value: datetime) -> datetime:
 
 
 def _violation_json(v: Violation) -> dict[str, Any]:
-    return {"policy_id": v.policy_id, "effect": v.effect, "message": v.message, "error": v.error}
+    out: dict[str, Any] = {
+        "policy_id": v.policy_id,
+        "effect": v.effect,
+        "message": v.message,
+        "error": v.error,
+    }
+    if v.fix:
+        out["fix"] = v.fix
+    return out
 
 
 _POLICY_LOCK_KEY = 0x76657430  # "vet0": one lock for every publish and activate

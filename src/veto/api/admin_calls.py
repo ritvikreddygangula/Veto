@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from veto.api.errors import store_errors
 from veto.api.history import HISTORY_DAYS, user_history
 from veto.api.models import call_json, rfc3339
+from veto.engine import Violation
 from veto.state.base import CallRecord, Store, utc_now
 
 
@@ -28,8 +29,15 @@ def call_summary(rec: CallRecord) -> dict[str, Any]:
         "observed": rec.observed_decision,
         "status": rec.status,
         "created_at": rfc3339(rec.created_at),
-        "violations": [{"policy_id": v.policy_id, "message": v.message} for v in rec.violations],
+        "violations": [_brief(v) for v in rec.violations],
     }
+
+
+def _brief(v: Violation) -> dict[str, Any]:
+    out: dict[str, Any] = {"policy_id": v.policy_id, "message": v.message}
+    if v.fix:
+        out["fix"] = v.fix
+    return out
 
 
 def receipt(rec: CallRecord, agent_id: str, before: list[CallRecord]) -> dict[str, Any]:
@@ -49,9 +57,7 @@ def receipt(rec: CallRecord, agent_id: str, before: list[CallRecord]) -> dict[st
             else {
                 "version": rec.shadow.version,
                 "decision": rec.shadow.decision,
-                "violations": [
-                    {"policy_id": v.policy_id, "message": v.message} for v in rec.shadow.violations
-                ],
+                "violations": [_brief(v) for v in rec.shadow.violations],
             },
             "run_before": [
                 {
