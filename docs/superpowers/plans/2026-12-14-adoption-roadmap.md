@@ -22,6 +22,23 @@
 4. Hosted-ready: no new global singletons in server code, and every new table or query takes its scope from one place (the store), so a `tenant_id` can be added later without a rewrite.
 5. New API errors follow the existing rules: never 422, 400 `invalid_request`, admin routes need the bearer token.
 
+## Phase protocol (every phase, in this order)
+
+**At the start of each phase**
+1. Invoke `superpowers:using-superpowers`, then follow the skills it points to. Re-read the Global constraints and the phase's Review Focus before touching code.
+2. `git checkout main`, pull, branch `type/topic` off it.
+3. `superpowers:brainstorming` only where the phase has an open design question (phase 2 tasks 4 and 5, phase 3 task 5). Otherwise go straight to `superpowers:writing-plans` and write the phase's detailed plan, carrying over every rule written here.
+4. Execute with `superpowers:executing-plans` (or `subagent-driven-development` if the user asks), under `superpowers:test-driven-development`: a test written and watched failing before each change.
+5. `superpowers:systematic-debugging` on any failure, `superpowers:verification-before-completion` before any "done", then a whole-branch `code-review` before the PR.
+6. `superpowers:finishing-a-development-branch` last. The user pushes and merges.
+
+**At the end of each phase** the report to the user is short and has exactly these parts:
+- **What changed:** 3 to 5 lines, in plain words.
+- **How to see it:** the exact commands or the page to open, in order, copy-paste ready, run by me first so they are known to work. Anything I could not run is named.
+- **What only you can do:** push, merge, tokens, tags.
+- **Not covered:** what was not tested.
+For a visual phase (2, and any phase with a page), I also add or update a page under `demonstration/` the user can open, as with `what-changed.html`.
+
 ## Order and dependencies
 
 ```
@@ -53,10 +70,12 @@ Needs P1 (the dashboard shows "would have blocked").
 | Task | Deliverable | Notes |
 |---|---|---|
 | 1 | `GET /v1/admin/calls` (list, filter by tool, decision, run, since) and `GET /v1/admin/calls/{id}` (full receipt: args, rules fired, history seen, decision, observed decision, approval, result) | admin only; args are returned only here, as for approvals today |
-| 2 | Static dashboard served at `/ui`, files inside the package (`src/veto/ui/`), same-origin so no CORS | built from `demonstration/what-changed.html` pieces; text-only DOM helper, no innerHTML with server data; token kept in `sessionStorage`; `Content-Security-Policy: default-src 'self'` |
+| 2 | Static dashboard served at `/ui`, files inside the package (`src/veto/ui/`), same-origin so no CORS | **Designed with the `awwwards` skill** (see below). Starts from `demonstration/what-changed.html` for behaviour; text-only DOM helper, no innerHTML with server data; token kept in `sessionStorage`; `Content-Security-Policy: default-src 'self'` |
 | 3 | Views: Held (approve/deny), Calls (table + receipt drawer), Rules (versions, rollback), Suggestions and Auto (existing endpoints) | one page per view, no build step |
 | 4 | Admin context on a held call: "3rd refund from this user in 7 days", amounts, earlier decisions. Source of the user is trusted `context.user_id` only | spec first, see [plans-12-14.md](plans-12-14.md) item 1 (on branch `chore/ignore-demonstration` until merged) |
 | 5 | Repeated-decision hint: after N identical admin decisions, offer a CEL rule via the existing suggestion flow | plans-12-14.md item 2; goes through shadow, never straight to live |
+
+**UI quality bar (user requirement: "the UI must be so good").** Before any dashboard code, invoke the `awwwards` skill (and `impeccable` or `frontend-design` for the critique and polish passes) and follow its process: concept and art direction, type, motion, real content (the demo data must look like a real support team's day, not "foo"), accessibility, performance, then visual QA in a real browser with screenshots at desktop and phone width, and a `jury` score of the finished pages with the ranked fix list worked through. One ruling to write down in the phase plan: the skill defaults to Next.js, but the dashboard ships inside the Python wheel, so it stays static HTML, CSS and vanilla JS with no build step, which that skill allows ("or the stack the project already uses"). Fonts and any assets are bundled, not loaded from a CDN, so the dashboard works offline and the CSP stays `default-src 'self'`.
 
 Done when: a person who never opened a terminal can approve a held refund, open its receipt, and roll back a rule from the browser. Test: a Playwright-free check using the existing Chrome-driven script is not enough for CI, so add API-level tests for every endpoint and a static test that every JS file has no `innerHTML` with data.
 
@@ -93,7 +112,7 @@ Policy version ids change when rule text changes: that is expected. Done when: w
 
 | Task | Deliverable |
 |---|---|
-| 1 | Docs pages on the existing Astro site (`ui/`, deployed by `site.yml`): 5-minute quickstart, one page per integration from P3, rules reference, dashboard tour |
+| 1 | Docs pages on the existing Astro site (same design language as the dashboard; run `jury` on it before the PR) (`ui/`, deployed by `site.yml`): 5-minute quickstart, one page per integration from P3, rules reference, dashboard tour |
 | 2 | Public numbers page from [docs/BENCHMARKS.md](../../BENCHMARKS.md) and [docs/EVAL_LOG.md](../../EVAL_LOG.md), with the command to rerun them |
 | 3 | README cut to: what it is, 5-minute start, link to docs. The long feature sections move to docs |
 

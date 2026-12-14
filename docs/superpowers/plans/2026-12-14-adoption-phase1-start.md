@@ -96,6 +96,10 @@
 - [ ] In a temp dir: run `veto init`, start the server in a thread with the generated `.env` token and the written rules, then with the SDK: refund 900 without lookup is blocked; then restart with `mode="observe"` and the same call is allowed with `observed == "block"`, and the held refund creates no approval. Name the test after the roadmap sentence it proves.
 - [ ] `make lint typecheck test sdk-test`, Postgres run, update `PROGRESS.md` and `docs/DECISIONS.md` (D-055 observe mode: where it is applied and why history counts observed calls; D-056 package name). **Commit:** `docs: easy-start progress`.
 
+## Phase protocol
+
+Start: invoke `superpowers:using-superpowers`, re-read Global Constraints and Review Focus above, branch `feat/easy-start` off latest `main`. End: after `superpowers:verification-before-completion` and a whole-branch `code-review`, report in the roadmap's four parts (what changed, how to see it with commands I ran first, what only the user can do, what was not covered). For this phase "how to see it" is: `veto init` in an empty folder, `veto serve`, the 4-line snippet, then `VETO_MODE=observe` and the same call.
+
 ## Manual steps only the user can do
 
 1. Add the PyPI token for `veto-server` (trusted publisher or secret, same way as for `veto-guard`).
