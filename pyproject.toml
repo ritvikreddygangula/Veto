@@ -35,6 +35,8 @@ dev = [
     "pytest-benchmark",
     "veto-guard",
     "mcp>=2.3,<3",
+    "langchain-core>=1.9.4",
+    "langgraph>=1.3.3",
 ]
 
 [tool.uv.sources]
