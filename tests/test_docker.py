@@ -74,7 +74,7 @@ def _wait_healthy(url: str, timeout: float = 30.0) -> httpx.Response:
 
 def test_image_serves_checks_and_stops_on_sigterm(container: tuple[str, str]) -> None:
     name, base = container
-    assert _wait_healthy(f"{base}/healthz").json() == {"status": "ok"}
+    assert _wait_healthy(f"{base}/healthz").json() == {"status": "ok", "mode": "enforce"}
 
     # Policies are baked into the image: a refund with no lookup is blocked.
     refund = httpx.post(
