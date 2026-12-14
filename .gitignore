@@ -37,3 +37,6 @@ ui/node_modules/
 ui/.astro/
 ui/.shots/
 ui/.jury/
+
+# Local demos and walkthroughs (not part of the product)
+demonstration/
