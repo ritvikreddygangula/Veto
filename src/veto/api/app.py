@@ -45,6 +45,7 @@ from veto.api.models import (
 from veto.api.notify import Notifier, safely
 from veto.api.runtime import PolicyRuntime, PublishError
 from veto.api.suggestions import install_suggestion_routes
+from veto.api.ui import register_ui
 from veto.auto.promoter import AutoPromoter
 from veto.engine import Call, Engine, RunState
 from veto.feedback import (
@@ -127,7 +128,7 @@ def create_app(
             await store.ping()
         except Exception:
             return JSONResponse({"status": "unavailable"}, status_code=503)
-        return JSONResponse({"status": "ok"})
+        return JSONResponse({"status": "ok", "mode": mode})
 
     async def run_shadow(
         cand: Engine, call: Call, state: RunState, now: datetime, call_id: str
@@ -363,4 +364,5 @@ def create_app(
     install_auto_routes(app, store, admin, promoter, clock)
     install_admin_call_routes(app, store, admin, feedback_redact, clock)
     install_hint_routes(app, runtime, store, admin)
+    register_ui(app)
     return app

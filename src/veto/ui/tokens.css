@@ -1,0 +1,52 @@
+@font-face {
+  font-family: "Docket Serif";
+  src: url("fonts/docket-serif-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Docket Sans";
+  src: url("fonts/docket-sans-400_700-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Docket Mono";
+  src: url("fonts/docket-mono-400_600-normal.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --paper: #f2f3ef;
+  --card: #fbfbf9;
+  --ink: #15181c;
+  --muted: #5c646c;
+  --line: #d5d8d1;
+  --allow: #0b6b46;
+  --allow-soft: #e2f0e8;
+  --deny: #a3241b;
+  --deny-soft: #f6e3e0;
+  --hold: #8f5500;
+  --hold-soft: #f6ead3;
+  --focus: #2447d1;
+
+  --serif: "Docket Serif", "Iowan Old Style", Georgia, serif;
+  --sans: "Docket Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Docket Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --radius: 3px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --stamp-ease: cubic-bezier(0.2, 0.9, 0.25, 1.25);
+  --rail: 232px;
+}

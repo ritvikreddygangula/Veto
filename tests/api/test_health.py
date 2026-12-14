@@ -8,7 +8,7 @@ from veto.engine import Engine
 async def test_healthz_ok(client: httpx.AsyncClient) -> None:
     resp = await client.get("/healthz")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    assert resp.json() == {"status": "ok", "mode": "enforce"}
 
 
 async def test_healthz_503_when_store_ping_fails(
