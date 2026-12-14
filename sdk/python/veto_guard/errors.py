@@ -17,6 +17,8 @@ class _Denied(VetoError):
     # What happened to the call and what the model should tell its user. {tool} is filled in.
     outcome = "Veto stopped {tool}, so it did not run."
     advice = "Tell the user it was stopped and why. Do not say it happened."
+    # Used instead of `advice` when a rule gave a next step. None keeps `advice`.
+    advice_with_fix: str | None = None
 
     def __init__(self, violations: list[Violation], call_id: str, tool: str | None = None) -> None:
         self.violations = list(violations)
@@ -33,7 +35,10 @@ class _Denied(VetoError):
         """
         tool = f"the {self.tool} call" if self.tool else "this call"
         reasons = " ".join(_sentence(v.message) for v in self.violations) or "no reason given."
-        return f"{self.outcome.format(tool=tool)} Reason: {reasons} {self.advice}"
+        steps = _next_steps(self.violations)
+        advice = self.advice_with_fix if steps and self.advice_with_fix else self.advice
+        parts = [f"{self.outcome.format(tool=tool)} Reason: {reasons}", *steps, advice]
+        return " ".join(parts)
 
     def _render(self) -> str:
         reasons = "; ".join(f"{v.message} [{v.policy_id}]" for v in self.violations)
@@ -48,6 +53,10 @@ class VetoBlocked(_Denied):
     advice = (
         "Tell the user this action was blocked and why. Do not say it happened, and do not "
         "retry the same call."
+    )
+    advice_with_fix = (
+        "Do not say it happened. Take the next step, then try again. If you cannot, tell the "
+        "user this action was blocked and why."
     )
 
 
@@ -79,6 +88,19 @@ class ApprovalRequired(_Denied):
     def _render(self) -> str:
         reasons = "; ".join(f"{v.message} [{v.policy_id}]" for v in self.violations)
         return f"approval required by Veto: {reasons or 'no reason given'} (call {self.call_id})"
+
+
+def _next_steps(violations: list[Violation]) -> list[str]:
+    """One "Next step: ..." sentence per distinct fix, in the order the rules fired."""
+    out: list[str] = []
+    for v in violations:
+        if v.fix is None:
+            continue
+        pieces = [f"call {v.fix.tool}." if v.fix.tool else "", v.fix.hint]
+        text = "Next step: " + " ".join(p for p in pieces if p)
+        if text not in out:
+            out.append(text)
+    return out
 
 
 def _sentence(text: str) -> str:
