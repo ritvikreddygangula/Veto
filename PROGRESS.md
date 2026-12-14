@@ -741,3 +741,14 @@ Only real measurements, with the command, date and hardware.
 - Limits you should know: publish, suggestion decision and activation record are three writes, so a crash between them leaves a published version with no record and no watch; the same change cannot be suggested again after a rollback (a candidate version is unique in any status), so use `veto policies` by hand; the shadow slot is shared, so a person using it delays the promoter; a quiet tool is confirmed but not judged; no organization scope; only narrowing suggestions are automatic.
 - Not done, by design: automatic `hold` suggestions, several automatic changes per tool at once, `generate` inside the server, per-limit history.
 - Your steps: push `feat/auto-promote`, open the PR and merge it. To try it: `veto auto set TOOL --mode suggest`, approve three similar held calls with `--scope category`, `veto suggestions generate --traces <dir>`, then `veto auto set TOOL --mode bounded --equals category=damaged --ceiling amount=300`, set `VETO_APPROVAL_WEBHOOK` to be told, and watch `veto auto run --dry-run` and `veto auto activations`.
+
+### 2026-12-14: Plan for `feat/easy-start`
+
+- Adoption work after comparing Veto with Salus: roadmap `docs/superpowers/plans/2026-12-14-adoption-roadmap.md` (five phases; voice gateway and TypeScript SDK out, hosted Veto later), phase 1 plan `docs/superpowers/plans/2026-12-14-adoption-phase1-start.md`. `feat/easy-start` is branched from `docs/adoption-plan` because those plans are not on main yet.
+
+### 2026-12-14: Easy start (`feat/easy-start`)
+
+- Built: observe mode (`VETO_MODE`, migration 009, `observed` on `/v1/check` and in the SDK); the `veto-server` package with the starter rules inside and a zero-config `veto serve`; `veto init` and `.env` loading; `publish-server.yml` and `publish-image.yml`; D-055, D-056, README "Observe first".
+- Checked: `make lint typecheck test sdk-test` after every commit; Postgres run of state, api and auto tests; the built wheel installed in a clean venv, started from an empty folder, and a refund of 900 was blocked (`scripts/smoke_wheel.py`); `tests/test_done_when_easy_start.py` runs init, a real server and the SDK in enforce and observe.
+- Not run: `scripts/smoke_image.py` (Docker daemon was off) and the two workflows (they run on the first release).
+- Your steps: merge `docs/adoption-plan` first, then push `feat/easy-start` and merge. Before the first release add a pending trusted publisher for `veto-server` on PyPI, tag nothing by hand: bumping the version on main starts `publish-server`.

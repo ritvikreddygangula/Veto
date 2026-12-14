@@ -109,3 +109,19 @@ def test_serve_picks_up_the_token_from_the_env_file(
     assert "VETO_ADMIN_TOKEN" not in os.environ  # init does not export it
     assert main(["serve", "--addr", "127.0.0.1:18080"]) == 0
     assert seen["admin_token"] == token
+
+
+def test_dotenv_accepts_export_prefixes_and_quoted_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text('export B_ONE=1\nB_TWO="two words"\nB_THREE=\'three\'\nB_FOUR="unterminated\n')
+    for name in ("B_ONE", "B_TWO", "B_THREE", "B_FOUR"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    load_dotenv(env)
+    assert os.environ["B_ONE"] == "1"
+    assert os.environ["B_TWO"] == "two words"
+    assert os.environ["B_THREE"] == "three"
+    assert os.environ["B_FOUR"] == '"unterminated'
+    assert "export B_ONE" not in os.environ
