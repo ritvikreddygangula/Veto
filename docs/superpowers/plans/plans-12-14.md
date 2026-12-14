@@ -1,4 +1,4 @@
-# Plans 12-24
+# Plans 12-14
 
 Ideas collected after trying the console. Not designed yet: each needs a spec before a plan.
 
