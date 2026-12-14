@@ -752,3 +752,8 @@ Only real measurements, with the command, date and hardware.
 - Checked: `make lint typecheck test sdk-test` after every commit; Postgres run of state, api and auto tests; the built wheel installed in a clean venv, started from an empty folder, and a refund of 900 was blocked (`scripts/smoke_wheel.py`); `tests/test_done_when_easy_start.py` runs init, a real server and the SDK in enforce and observe.
 - Not run: `scripts/smoke_image.py` (Docker daemon was off) and the two workflows (they run on the first release).
 - Your steps: merge `docs/adoption-plan` first, then push `feat/easy-start` and merge. Before the first release add a pending trusted publisher for `veto-server` on PyPI, tag nothing by hand: bumping the version on main starts `publish-server`.
+
+### 2026-12-14: Dashboard (`feat/dashboard`)
+- `/ui` serves a static dashboard from the wheel (Held with user history, Calls with receipts, Rules, Suggestions and hints). Admin API: `GET /v1/admin/calls`, `/v1/admin/calls/{id}`, `/v1/admin/hints`; `/v1/approvals` items carry `agent_id` and `user_history`; `/healthz` reports `mode`. Migration 010 indexes user history. D-057, D-058.
+- Checked in a real browser: sign-in, approve and "approve all like this", no CSP violations. Not yet done: phone-width pass and the visual-QA fix list.
+- Your steps: push `feat/dashboard` and merge. A release needs `version` 0.2.0 in `pyproject.toml`.

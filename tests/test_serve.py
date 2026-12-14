@@ -40,7 +40,7 @@ def test_serve_answers_healthz_and_stops_on_sigterm() -> None:
     )
     try:
         resp = _wait_healthy(f"http://127.0.0.1:{port}/healthz")
-        assert resp.json() == {"status": "ok"}
+        assert resp.json() == {"status": "ok", "mode": "enforce"}
         proc.send_signal(signal.SIGTERM)
         # uvicorn shuts down gracefully, then re-raises SIGTERM so the exit status
         # tells the supervisor which signal stopped it (D-010).

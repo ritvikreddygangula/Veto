@@ -16,10 +16,13 @@ from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTasks
 
 from veto.api.admin import make_admin_guard
+from veto.api.admin_calls import install_admin_call_routes
 from veto.api.auto import install_auto_routes
 from veto.api.body import parse_body
 from veto.api.context import make_context_guard
 from veto.api.errors import ApiError, install_error_handlers, store_errors
+from veto.api.hints import install_hint_routes
+from veto.api.history import HISTORY_DAYS, user_history
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
     ActivateRequest,
@@ -42,6 +45,7 @@ from veto.api.models import (
 from veto.api.notify import Notifier, safely
 from veto.api.runtime import PolicyRuntime, PublishError
 from veto.api.suggestions import install_suggestion_routes
+from veto.api.ui import register_ui
 from veto.auto.promoter import AutoPromoter
 from veto.engine import Call, Engine, RunState
 from veto.feedback import (
@@ -124,7 +128,7 @@ def create_app(
             await store.ping()
         except Exception:
             return JSONResponse({"status": "unavailable"}, status_code=503)
-        return JSONResponse({"status": "ok"})
+        return JSONResponse({"status": "ok", "mode": mode})
 
     async def run_shadow(
         cand: Engine, call: Call, state: RunState, now: datetime, call_id: str
@@ -186,9 +190,20 @@ def create_app(
     admin = [Depends(make_admin_guard(admin_token))]
 
     @app.get("/v1/approvals", dependencies=admin)
-    async def list_approvals(limit: int = Query(100, ge=1, le=500)) -> JSONResponse:
-        pending = await store.list_pending(limit)
-        return JSONResponse({"approvals": [approval_json(r) for r in pending]})
+    async def list_approvals(
+        limit: int = Query(100, ge=1, le=500), days: int = Query(HISTORY_DAYS, ge=1, le=90)
+    ) -> JSONResponse:
+        with store_errors():
+            pending = await store.list_pending(limit)
+            items = []
+            now = clock()
+            for rec in pending:
+                run = await store.get_run(rec.run_id)
+                history = await user_history(store, rec, days, now, feedback_redact)
+                items.append(
+                    approval_json(rec) | {"agent_id": run.agent_id, "user_history": history}
+                )
+        return JSONResponse({"approvals": items})
 
     def intent_error(message: str) -> ApiError:
         return ApiError(400, "invalid_intent", message)
@@ -347,4 +362,7 @@ def create_app(
 
     install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
     install_auto_routes(app, store, admin, promoter, clock)
+    install_admin_call_routes(app, store, admin, feedback_redact, clock)
+    install_hint_routes(app, runtime, store, admin)
+    register_ui(app)
     return app

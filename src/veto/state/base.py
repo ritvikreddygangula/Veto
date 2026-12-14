@@ -271,6 +271,34 @@ class Store(Protocol):
         """Every stored call in every run, oldest first (ties by call id), at most `limit`."""
         ...
 
+    async def search_calls(
+        self,
+        *,
+        tool: str | None = None,
+        decision: str | None = None,
+        status: str | None = None,
+        run_id: str | None = None,
+        before: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        """Calls newest first (by call id, which sorts by time), filtered by the given fields.
+
+        `before` is a call id: only older calls are returned, so a page's last id is the next
+        cursor. At most `limit`.
+        """
+        ...
+
+    async def calls_for_user(
+        self,
+        user_id: str,
+        since: datetime,
+        exclude_call_id: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        """Calls whose trusted context.user_id is exactly `user_id` (a string), made at or after
+        `since`, newest first, at most `limit`, without `exclude_call_id`."""
+        ...
+
     async def publish_policy(self, pv: PolicyVersion, expected_active: str | None) -> PolicyVersion:
         """Store `pv` if its id is new and make it the active version, in one step.
 

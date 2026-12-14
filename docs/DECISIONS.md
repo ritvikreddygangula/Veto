@@ -388,3 +388,15 @@ Context: the server could only be run from a git clone with `make`.
 Chosen: the distribution is `veto-server` (`veto` is another project on PyPI), with console scripts `veto` and `veto-server`; the starter rules ship inside the wheel (`veto/starter/`, kept identical to `policies/starter.yaml` by a test); `veto serve` uses `--policies`, else `./policies`, else the bundled rules. `veto init` writes the rules and a `.env` (mode 0600, random admin token), and every command except `init` reads `./.env` without overriding variables already set.
 Reason: `pip install` plus two commands has to work in an empty folder. Cost: a stray `.env` in the current folder changes CLI defaults; the two starter files must be edited together.
 Revisit when: more than one starter rule set exists.
+
+## D-057: Dashboard is static files inside the wheel   (2026-12-14, dashboard)
+Context: reviewers need a screen, and the install must stay `pip install` plus two commands.
+Chosen: plain HTML, CSS and vanilla JS in `src/veto/ui/`, served at `/ui` by the API with `default-src 'self'` CSP. No build step, no CDN, fonts bundled. The DOM is built from text nodes only (a test bans `innerHTML` and friends). The admin token lives in `sessionStorage` and travels in an `Authorization` header, never in a URL.
+Reason: agent-chosen strings (tool names, arguments) are shown to a person; parsing them as markup would be an injection path. Cost: no framework helpers, more hand-written DOM code.
+Revisit when: the views outgrow hand-written DOM.
+
+## D-058: History and hints rules   (2026-12-14, dashboard)
+Context: a held call is easier to judge with what the same user did before, and repeated decisions suggest a rule.
+Chosen: "user" is `context.user_id` (string, trusted context only); the window is 7 days; history never includes the held call, so `nth` is earlier calls plus one. Hints reuse `propose()` without its trace gate and are only shown, never applied.
+Reason: a count that includes the call itself reads wrong ("4th" for a 3rd). Cost: a user id sent as a number gets no history.
+Revisit when: a second identity field is needed.
