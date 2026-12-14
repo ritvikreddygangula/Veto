@@ -59,3 +59,27 @@ def test_demo_shows_all_three_answers_and_that_history_matters() -> None:
     assert decision("000000", "refund-40") == "block"
     assert decision("100000", "refund-40") == "allow"
     assert decision("100000", "refund-250") == "require_approval"
+
+
+def test_numbers_page_carries_every_row_of_the_source_tables() -> None:
+    """/numbers/ is the benchmark and eval tables, not a retelling of them."""
+    data = json.loads(ui.OUT.read_text(encoding="utf-8"))["numbers"]
+    bench = (REPO / "docs" / "BENCHMARKS.md").read_text()
+    log = (REPO / "docs" / "EVAL_LOG.md").read_text()
+
+    def source_rows(text: str, first_cell: str) -> int:
+        return sum(1 for line in text.splitlines() if line.startswith(first_cell))
+
+    assert len(data["engine"]["table"]["rows"]) == sum(
+        1 for ln in bench.split("## 2.")[0].splitlines() if ln[:3] in {"| 0", "| 1"}
+    )
+    assert len(data["load"]["table"]["rows"]) == source_rows(bench, "| memory") + source_rows(
+        bench, "| postgres"
+    )
+    assert len(data["eval"]["gaps"]["rows"]) == 4
+    for row in data["engine"]["table"]["rows"] + data["load"]["table"]["rows"]:
+        assert all(cell in bench for cell in row), row
+    assert data["eval"]["after"] in log.replace("`", "").replace("*", "")
+    assert data["eval"]["before"] in log.replace("`", "").replace("*", "")
+    assert data["load"]["caveats"], "the caveats travel with the numbers"
+    assert data["engine"]["command"] == "make bench"

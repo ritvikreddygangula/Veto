@@ -1,0 +1,69 @@
+---
+import End from '../components/End.astro';
+import Base from '../layouts/Base.astro';
+import veto from '../generated/veto.json';
+import { external, links, path } from '../site';
+
+// Every figure here is read from docs/BENCHMARKS.md and docs/EVAL_LOG.md by
+// ui/scripts/build_data.py, so this page cannot say more than those files do.
+const n = veto.numbers;
+type Table = { head: string[]; rows: string[][] };
+const tables: { id: string; title: string; table: Table; intro: string[]; notes: [string, string[]][]; command: string }[] = [
+  {
+    id: 'engine',
+    title: 'How fast one check is',
+    table: n.engine.table,
+    intro: n.engine.facts,
+    notes: [['How to read it', n.engine.reading]],
+    command: n.engine.command,
+  },
+  {
+    id: 'load',
+    title: 'How many checks a server handles',
+    table: n.load.table,
+    intro: n.load.facts,
+    notes: [['Where it degrades', n.load.degrades], ['Read these before quoting a number', n.load.caveats]],
+    command: n.load.command,
+  },
+  {
+    id: 'eval',
+    title: 'What the rules catch',
+    table: n.eval.gaps,
+    intro: [`First run on generated traces: ${n.eval.before}`, `After the fixes the traces exposed: ${n.eval.after}`],
+    notes: [],
+    command: n.eval.command,
+  },
+];
+---
+<Base
+  title="The numbers: Veto"
+  description="Latency, throughput and catch rate, each with the command that produced it and the caveats that come with it."
+>
+  <article class="numbers">
+    <h1>The numbers</h1>
+    <p class="lede">Every figure comes from a command you can run. Nothing here is a target. {n.machine}</p>
+    {tables.map((s) => (
+      <section id={s.id} aria-labelledby={`${s.id}-t`}>
+        <h2 id={`${s.id}-t`}>{s.title}</h2>
+        <p class="numbers__cmd">Rerun it: <code>{s.command}</code></p>
+        <ul>{s.intro.map((t) => <li>{t}</li>)}</ul>
+        <table>
+          <thead><tr>{s.table.head.map((h) => <th scope="col">{h}</th>)}</tr></thead>
+          <tbody>
+            {s.table.rows.map((r) => (
+              <tr>{r.map((c, i) => (i === 0 ? <th scope="row" data-label={s.table.head[i]}>{c}</th> : <td data-label={s.table.head[i]}>{c}</td>))}</tr>
+            ))}
+          </tbody>
+        </table>
+        {s.notes.map(([title, items]) => (
+          <>
+            <h3>{title}</h3>
+            <ul>{items.map((t) => <li>{t}</li>)}</ul>
+          </>
+        ))}
+      </section>
+    ))}
+    <p>The sources are <a href={links.benchmarks} {...external}>BENCHMARKS.md</a> and <a href={links.evals} {...external}>EVAL_LOG.md</a>. Back to the <a href={path('docs/')}>docs</a>.</p>
+  </article>
+  <End slot="after" next={{ label: 'Set it up', href: 'start/' }} />
+</Base>

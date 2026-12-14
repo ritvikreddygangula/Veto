@@ -78,3 +78,39 @@ test('the quickstart shows exactly the blocks CI runs', async () => {
   assert.deepEqual(shown.map((t) => t.replace(/\s+/g, ' ')), want.map((t) => t.replace(/\s+/g, ' ')));
   await close();
 });
+
+test('the numbers page shows the source tables, their commands and their caveats', async () => {
+  const data = JSON.parse((await import('node:fs')).readFileSync(new URL('../src/generated/veto.json', import.meta.url), 'utf8')).numbers;
+  const { page, problems, status, close } = await site.open('/numbers/');
+  assert.equal(status, 200);
+  assert.equal(await page.locator('h1').count(), 1);
+  const tables = page.locator('.numbers table');
+  assert.equal(await tables.count(), 3);
+  for (const [i, t] of [data.engine.table, data.load.table, data.eval.gaps].entries()) {
+    assert.equal(await tables.nth(i).locator('tbody tr').count(), t.rows.length);
+    assert.equal(await tables.nth(i).locator('thead th').count(), t.head.length);
+  }
+  const text = await page.locator('.numbers').innerText();
+  for (const c of [data.engine.command, data.load.command, data.eval.command]) assert.ok(text.includes(c), c);
+  for (const c of data.load.caveats) assert.ok(text.includes(c.slice(0, 60)), c);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test('the numbers page does not scroll sideways, and passes axe in both themes', async () => {
+  for (const width of [360, 390, 800, 1280]) {
+    const { page, close } = await site.open('/numbers/', { viewport: { width, height: 800 } });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}`);
+    await close();
+  }
+  for (const scheme of ['light', 'dark']) {
+    const { page, close } = await site.open('/numbers/', { colorScheme: scheme });
+    await page.addScriptTag({ content: axe });
+    const bad = await page.evaluate(async () => {
+      const r = await window.axe.run(document);
+      return r.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).flatMap((v) => v.nodes.map((x) => `${v.id} ${x.target.join(' ')}`));
+    });
+    assert.deepEqual(bad, [], scheme);
+    await close();
+  }
+});

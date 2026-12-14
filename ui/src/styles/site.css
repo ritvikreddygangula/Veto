@@ -479,3 +479,21 @@ html:not(.js) .theme { display: none; }
   .docs { grid-template-columns: minmax(0, 1fr); }
   .docs__index { position: static; max-height: none; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); padding-bottom: 1.5rem; border-bottom: 1px solid var(--hair); }
 }
+
+/* ---------- Numbers ---------- */
+.numbers { max-width: 72rem; margin: 0 auto; padding: 5rem var(--gutter, 1.25rem) 3rem; }
+.numbers section { margin-top: 3.5rem; }
+.numbers h2 { margin-bottom: 0.75rem; }
+.numbers h3 { margin: 1.5rem 0 0.5rem; font-size: 1rem; }
+.numbers ul { padding-left: 1.1rem; max-width: 68ch; }
+.numbers li { margin: 0.35rem 0; }
+.numbers__cmd code { font-family: var(--mono); }
+.numbers table { width: 100%; margin: 1.25rem 0; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.numbers th, .numbers td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.numbers thead th { font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+@media (max-width: 800px) {
+  .numbers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .numbers tr { display: block; padding: 0.6rem 0; border-bottom: 1px solid var(--hair); }
+  .numbers th, .numbers td { display: grid; grid-template-columns: 9rem 1fr; gap: 0.75rem; border: 0; padding: 0.15rem 0; }
+  .numbers th::before, .numbers td::before { content: attr(data-label); color: var(--soft); }
+}
