@@ -93,7 +93,7 @@
 
 **Files:** Test `tests/test_done_when_easy_start.py`.
 
-- [ ] In a temp dir: run `veto init`, start the server in a thread with the generated `.env` token and the written rules, then with the SDK: refund 900 without lookup is blocked and `GET /v1/admin/...` is not needed; then restart with `mode="observe"` and the same call is allowed with `observed == "block"`, and the held refund creates no approval. Name the test after the roadmap sentence it proves.
+- [ ] In a temp dir: run `veto init`, start the server in a thread with the generated `.env` token and the written rules, then with the SDK: refund 900 without lookup is blocked; then restart with `mode="observe"` and the same call is allowed with `observed == "block"`, and the held refund creates no approval. Name the test after the roadmap sentence it proves.
 - [ ] `make lint typecheck test sdk-test`, Postgres run, update `PROGRESS.md` and `docs/DECISIONS.md` (D-055 observe mode: where it is applied and why history counts observed calls; D-056 package name). **Commit:** `docs: easy-start progress`.
 
 ## Manual steps only the user can do
