@@ -238,6 +238,24 @@ class FakeStore:
         calls.sort(key=lambda r: r.call_id, reverse=True)
         return [r for r in calls[:limit]]
 
+    async def calls_for_user(
+        self,
+        user_id: str,
+        since: datetime,
+        exclude_call_id: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        calls = [
+            r
+            for r in self._calls.values()
+            if isinstance(r.context.get("user_id"), str)
+            and r.context["user_id"] == user_id
+            and r.created_at >= since
+            and r.call_id != exclude_call_id
+        ]
+        calls.sort(key=lambda r: r.call_id, reverse=True)
+        return [r for r in calls[:limit]]
+
     async def get_call(self, call_id: str) -> CallRecord:
         rec = self._calls.get(call_id)
         if rec is None:

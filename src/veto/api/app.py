@@ -21,6 +21,7 @@ from veto.api.auto import install_auto_routes
 from veto.api.body import parse_body
 from veto.api.context import make_context_guard
 from veto.api.errors import ApiError, install_error_handlers, store_errors
+from veto.api.history import HISTORY_DAYS, user_history
 from veto.api.middleware import AccessLogMiddleware, BodyLimitMiddleware
 from veto.api.models import (
     ActivateRequest,
@@ -187,9 +188,20 @@ def create_app(
     admin = [Depends(make_admin_guard(admin_token))]
 
     @app.get("/v1/approvals", dependencies=admin)
-    async def list_approvals(limit: int = Query(100, ge=1, le=500)) -> JSONResponse:
-        pending = await store.list_pending(limit)
-        return JSONResponse({"approvals": [approval_json(r) for r in pending]})
+    async def list_approvals(
+        limit: int = Query(100, ge=1, le=500), days: int = Query(HISTORY_DAYS, ge=1, le=90)
+    ) -> JSONResponse:
+        with store_errors():
+            pending = await store.list_pending(limit)
+            items = []
+            now = clock()
+            for rec in pending:
+                run = await store.get_run(rec.run_id)
+                history = await user_history(store, rec, days, now, feedback_redact)
+                items.append(
+                    approval_json(rec) | {"agent_id": run.agent_id, "user_history": history}
+                )
+        return JSONResponse({"approvals": items})
 
     def intent_error(message: str) -> ApiError:
         return ApiError(400, "invalid_intent", message)
@@ -348,5 +360,5 @@ def create_app(
 
     install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
     install_auto_routes(app, store, admin, promoter, clock)
-    install_admin_call_routes(app, store, admin)
+    install_admin_call_routes(app, store, admin, feedback_redact, clock)
     return app

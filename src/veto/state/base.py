@@ -288,6 +288,17 @@ class Store(Protocol):
         """
         ...
 
+    async def calls_for_user(
+        self,
+        user_id: str,
+        since: datetime,
+        exclude_call_id: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        """Calls whose trusted context.user_id is exactly `user_id` (a string), made at or after
+        `since`, newest first, at most `limit`, without `exclude_call_id`."""
+        ...
+
     async def publish_policy(self, pv: PolicyVersion, expected_active: str | None) -> PolicyVersion:
         """Store `pv` if its id is new and make it the active version, in one step.
 

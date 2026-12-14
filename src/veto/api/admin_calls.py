@@ -5,15 +5,17 @@ Both carry arguments and context, so both are admin only, like `GET /v1/approval
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 
 from veto.api.errors import store_errors
+from veto.api.history import HISTORY_DAYS, user_history
 from veto.api.models import call_json, rfc3339
-from veto.state.base import CallRecord, Store
+from veto.state.base import CallRecord, Store, utc_now
 
 
 def call_summary(rec: CallRecord) -> dict[str, Any]:
@@ -64,7 +66,13 @@ def receipt(rec: CallRecord, agent_id: str, before: list[CallRecord]) -> dict[st
     return out
 
 
-def install_admin_call_routes(app: FastAPI, store: Store, admin: Sequence[Any]) -> None:
+def install_admin_call_routes(
+    app: FastAPI,
+    store: Store,
+    admin: Sequence[Any],
+    redact: Sequence[str] = (),
+    clock: Callable[[], datetime] = utc_now,
+) -> None:
     @app.get("/v1/admin/calls", dependencies=admin)
     async def list_calls(
         tool: str | None = Query(None, max_length=128),
@@ -87,9 +95,12 @@ def install_admin_call_routes(app: FastAPI, store: Store, admin: Sequence[Any]) 
         return JSONResponse({"calls": [call_summary(r) for r in rows], "next": nxt})
 
     @app.get("/v1/admin/calls/{call_id}", dependencies=admin)
-    async def get_receipt(call_id: str) -> JSONResponse:
+    async def get_receipt(
+        call_id: str, days: int = Query(HISTORY_DAYS, ge=1, le=90)
+    ) -> JSONResponse:
         with store_errors():
             rec = await store.get_call(call_id)
             run = await store.get_run(rec.run_id)
+            history = await user_history(store, rec, days, clock(), redact)
         before = [r for r in run.calls if r.seq < rec.seq]
-        return JSONResponse(receipt(rec, run.agent_id, before))
+        return JSONResponse(receipt(rec, run.agent_id, before) | {"user_history": history})

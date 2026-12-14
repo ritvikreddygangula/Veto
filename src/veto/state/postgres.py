@@ -681,6 +681,24 @@ class PostgresStore:
             )
             return [_record(row) for row in await cur.fetchall()]
 
+    async def calls_for_user(
+        self,
+        user_id: str,
+        since: datetime,
+        exclude_call_id: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT {_CALL_COLUMNS} FROM calls"
+                " WHERE jsonb_typeof(context -> 'user_id') = 'string'"
+                " AND context ->> 'user_id' = %s AND created_at >= %s"
+                " AND (%s::text IS NULL OR call_id <> %s)"
+                " ORDER BY call_id DESC LIMIT %s",
+                (user_id, since, exclude_call_id, exclude_call_id, limit),
+            )
+            return [_record(row) for row in await cur.fetchall()]
+
     async def get_call(self, call_id: str) -> CallRecord:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
