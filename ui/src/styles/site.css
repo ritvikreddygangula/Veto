@@ -470,8 +470,8 @@ html:not(.js) .theme { display: none; }
 .prose pre.astro-code { background-color: var(--night) !important; }
 .prose pre:focus-visible { outline-offset: -2px; }
 .prose blockquote { padding: 0.25rem 0 0.25rem 1.25rem; border-left: var(--line-w) solid var(--line); color: var(--ink); }
-.prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.875rem; }
-.prose th, .prose td { padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--hair); text-align: left; white-space: nowrap; }
+.prose table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.prose th, .prose td { padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .prose th { font: 500 0.6875rem/1.4 var(--mono); font-stretch: 75%; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
 .prose img { max-width: 100%; height: auto; border: 1px solid var(--hair); }
 .prose hr { border: 0; border-top: 1px solid var(--hair); margin-block: 2.5rem; }
