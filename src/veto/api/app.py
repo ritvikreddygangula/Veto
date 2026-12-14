@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTasks
 
 from veto.api.admin import make_admin_guard
+from veto.api.admin_calls import install_admin_call_routes
 from veto.api.auto import install_auto_routes
 from veto.api.body import parse_body
 from veto.api.context import make_context_guard
@@ -347,4 +348,5 @@ def create_app(
 
     install_suggestion_routes(app, runtime, store, admin, clock, suggest_min_shadow)
     install_auto_routes(app, store, admin, promoter, clock)
+    install_admin_call_routes(app, store, admin)
     return app

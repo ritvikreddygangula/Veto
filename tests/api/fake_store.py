@@ -215,6 +215,29 @@ class FakeStore:
         calls = sorted(self._calls.values(), key=lambda r: (r.created_at, r.call_id))
         return calls[:limit]
 
+    async def search_calls(
+        self,
+        *,
+        tool: str | None = None,
+        decision: str | None = None,
+        status: str | None = None,
+        run_id: str | None = None,
+        before: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        calls = list(self._calls.values())
+        calls = [
+            r
+            for r in calls
+            if (tool is None or r.tool == tool)
+            and (decision is None or r.decision == decision)
+            and (status is None or r.status == status)
+            and (run_id is None or r.run_id == run_id)
+            and (before is None or r.call_id < before)
+        ]
+        calls.sort(key=lambda r: r.call_id, reverse=True)
+        return [r for r in calls[:limit]]
+
     async def get_call(self, call_id: str) -> CallRecord:
         rec = self._calls.get(call_id)
         if rec is None:

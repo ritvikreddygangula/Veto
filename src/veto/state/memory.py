@@ -446,6 +446,29 @@ class MemoryStore:
         calls.sort(key=lambda r: (r.created_at, r.call_id))
         return [_copy(r) for r in calls[:limit]]
 
+    async def search_calls(
+        self,
+        *,
+        tool: str | None = None,
+        decision: str | None = None,
+        status: str | None = None,
+        run_id: str | None = None,
+        before: str | None = None,
+        limit: int = 50,
+    ) -> list[CallRecord]:
+        calls = [r for run in self._runs.values() for r in run.records]
+        calls = [
+            r
+            for r in calls
+            if (tool is None or r.tool == tool)
+            and (decision is None or r.decision == decision)
+            and (status is None or r.status == status)
+            and (run_id is None or r.run_id == run_id)
+            and (before is None or r.call_id < before)
+        ]
+        calls.sort(key=lambda r: r.call_id, reverse=True)
+        return [_copy(r) for r in calls[:limit]]
+
     async def get_call(self, call_id: str) -> CallRecord:
         run_id = self._call_run.get(call_id)
         if run_id is None:
