@@ -1,0 +1,96 @@
+{
+  "groups": [
+    {
+      "title": "Start",
+      "items": [
+        {
+          "title": "Docs home",
+          "href": "/docs/"
+        },
+        {
+          "title": "5-minute quickstart",
+          "href": "/start/"
+        },
+        {
+          "title": "Observe first",
+          "href": "/docs/observe-mode/"
+        },
+        {
+          "title": "Try it from a clone",
+          "href": "/docs/from-a-clone/"
+        }
+      ]
+    },
+    {
+      "title": "Write rules",
+      "items": [
+        {
+          "title": "Rules",
+          "href": "/docs/rules/"
+        },
+        {
+          "title": "Trusted facts",
+          "href": "/docs/trusted-context/"
+        },
+        {
+          "title": "Rules that help you write rules",
+          "href": "/docs/rule-assistant/"
+        },
+        {
+          "title": "Shadow testing",
+          "href": "/docs/shadow-testing/"
+        },
+        {
+          "title": "Rule versions",
+          "href": "/docs/versions/"
+        },
+        {
+          "title": "Rule suggestions",
+          "href": "/docs/suggestions/"
+        }
+      ]
+    },
+    {
+      "title": "Connect your agent",
+      "items": [
+        {
+          "title": "Python SDK",
+          "href": "/docs/python-sdk/"
+        },
+        {
+          "title": "OpenAI and Anthropic tool loops",
+          "href": "/docs/integrations/tool-loop/"
+        },
+        {
+          "title": "LangChain and LangGraph",
+          "href": "/docs/integrations/langchain/"
+        },
+        {
+          "title": "CrewAI",
+          "href": "/docs/integrations/crewai/"
+        },
+        {
+          "title": "MCP proxy",
+          "href": "/docs/integrations/mcp-proxy/"
+        }
+      ]
+    },
+    {
+      "title": "Run it",
+      "items": [
+        {
+          "title": "Dashboard",
+          "href": "/docs/dashboard/"
+        },
+        {
+          "title": "Approvals",
+          "href": "/docs/approvals/"
+        },
+        {
+          "title": "Deploying",
+          "href": "/docs/deploying/"
+        }
+      ]
+    }
+  ]
+}

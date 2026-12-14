@@ -768,3 +768,8 @@ Only real measurements, with the command, date and hardware.
 - Live check with local qwen2.5:7b: after a blocked refund the model called `lookup_order` 8 of 8 times with the fix, 0 of 8 without.
 - Your steps: push, merge. Merging publishes `veto-guard` 0.5.0. Server `veto-server` is not bumped.
 
+
+### 2026-12-14: Docs site and public numbers (`docs/quickstart-site`)
+- `/docs/` has 17 pages (sidebar from `ui/src/data/docs.json`), moved from the README, plus four integration pages. `/start/` is rendered from `quickstart.json`, and `scripts/check_quickstart.py` runs every block in a clean virtualenv in CI (`quickstart.yml`: wheels on each PR, PyPI by hand). `/numbers/` shows the benchmark and eval tables with their commands and caveats. README is about 70 lines. D-061.
+- Removed `tests/test_ui_snippets.py` (it cut snippets out of the old page; the check script replaces it).
+- Your steps: push, merge (merging deploys the site). `veto-server` is not on PyPI yet, so the live quickstart's `pip install veto-server` fails until you publish it; then run the quickstart workflow with `source=pypi`.

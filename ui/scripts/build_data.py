@@ -156,6 +156,83 @@ def results(engine: Engine) -> dict[str, Any]:
     }
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"[`*]", "", text).strip()
+
+
+def _tables(block: str) -> list[dict[str, Any]]:
+    """Every markdown table in block, as {head, rows}, cells with the markup removed."""
+    out: list[dict[str, Any]] = []
+    cur: list[list[str]] = []
+    for line in [*block.splitlines(), ""]:
+        if line.startswith("|"):
+            cells = [_plain(c) for c in line.strip().strip("|").split("|")]
+            if not all(re.fullmatch(r":?-+:?", c) for c in cells):
+                cur.append(cells)
+        elif cur:
+            out.append({"head": cur[0], "rows": cur[1:]})
+            cur = []
+    return out
+
+
+def _bullets(block: str, title: str) -> list[str]:
+    """The bullets under a line that starts with title."""
+    lines = block.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(title):
+            found: list[str] = []
+            for rest in lines[i + 1 :]:
+                if rest.startswith("- "):
+                    found.append(_plain(rest[2:]))
+                elif found and rest.strip():
+                    break
+                elif found:
+                    continue
+            return found
+    raise SystemExit(f"docs: no {title!r} list; update build_data.py")
+
+
+def _facts(block: str) -> list[str]:
+    head = block.split("\n|", 1)[0]
+    return [_plain(line[2:]) for line in head.splitlines() if line.startswith("- **")]
+
+
+def numbers() -> dict[str, Any]:
+    """The tables and caveats of docs/BENCHMARKS.md and docs/EVAL_LOG.md, for /numbers/."""
+    bench = (REPO / "docs" / "BENCHMARKS.md").read_text()
+    log = (REPO / "docs" / "EVAL_LOG.md").read_text()
+    machine = _find(r"^\*\*Machine for every run below:\*\* (.+)$", bench, "BENCHMARKS.md")[1]
+    parts = {s.split("\n", 1)[0].strip(): s for s in re.split(r"(?m)^## ", bench)[1:]}
+    engine_sec = parts["1. Engine: `Engine.evaluate`"]
+    load_sec = parts["2. End to end: `veto serve` under load"]
+    gaps = log.split("### Mismatches grouped by cause, and the decision for each")[1]
+    gaps = gaps.split("### After")[0]
+    before = _find(r"^- Result: (23|\d+) mismatches.*$", log, "EVAL_LOG.md")[0][2:]
+    after = _find(r"^- Result: 0 mismatches out of 485\..*$", log, "EVAL_LOG.md")[0][2:]
+    return {
+        "machine": _plain(machine),
+        "engine": {
+            "table": _tables(engine_sec)[0],
+            "facts": _facts(engine_sec),
+            "reading": _bullets(engine_sec, "How to read it"),
+            "command": "make bench",
+        },
+        "load": {
+            "table": _tables(load_sec)[0],
+            "facts": _facts(load_sec),
+            "degrades": _bullets(load_sec, "Where it degrades"),
+            "caveats": _bullets(load_sec, "Caveats, read these"),
+            "command": "make loadtest",
+        },
+        "eval": {
+            "before": _plain(before).removeprefix("Result: "),
+            "after": _plain(after).removeprefix("Result: "),
+            "gaps": _tables(gaps)[0],
+            "command": "uv run veto test --policies ./policies --traces ./testdata/traces",
+        },
+    }
+
+
 def build() -> str:
     engine = load_engine()
     data = {
@@ -174,6 +251,7 @@ def build() -> str:
         "calls": [{k: c[k] for k in ("id", "ask", "tool", "args")} for c in CALLS],
         "demo": asyncio.run(demo_table(engine)),
         "results": results(engine),
+        "numbers": numbers(),
     }
     text = json.dumps(data, indent=1, ensure_ascii=False)
     # One state per line: the table stays reviewable and small.

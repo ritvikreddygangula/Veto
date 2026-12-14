@@ -1,0 +1,30 @@
+---
+// One page of the docs: the shared sidebar, and the page's own Markdown in the middle.
+import End from '../components/End.astro';
+import Base from '../layouts/Base.astro';
+import docs from '../data/docs.json';
+import { path } from '../site';
+
+interface Props { frontmatter: { title: string; description: string } }
+const { frontmatter } = Astro.props;
+const here = Astro.url.pathname;
+const same = (href: string) => path(href.slice(1)) === here;
+---
+<Base title={`${frontmatter.title} · Veto docs`} description={frontmatter.description} current="docs">
+  <div class="docs">
+    <nav class="docs__index" aria-label="Docs">
+      {docs.groups.map((g) => (
+        <div class="docs__group">
+          <p>{g.title}</p>
+          <ul>{g.items.map((i) => <li><a href={path(i.href.slice(1))} aria-current={same(i.href) ? 'page' : undefined}>{i.title}</a></li>)}</ul>
+        </div>
+      ))}
+    </nav>
+    <article class="docs__body">
+      <h1>{frontmatter.title}</h1>
+      <p class="lede">{frontmatter.description}</p>
+      <div class="prose"><slot /></div>
+    </article>
+  </div>
+  <End slot="after" next={{ label: 'Set it up', href: 'start/' }} />
+</Base>

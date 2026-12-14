@@ -1,0 +1,137 @@
+{
+  "steps": [
+    {
+      "id": "install",
+      "title": "Install it",
+      "text": "You need Python 3.12 or newer. The server and the Python package are separate: your agent only needs veto-guard.",
+      "blocks": [
+        {
+          "label": "Terminal",
+          "run": "bash",
+          "code": "pip install veto-server veto-guard"
+        }
+      ]
+    },
+    {
+      "id": "server",
+      "title": "Start the server",
+      "text": "veto init writes the six starter rules to ./policies and a random admin token to ./.env. veto serve starts Veto on 127.0.0.1:8080 with them.",
+      "blocks": [
+        {
+          "label": "Terminal",
+          "run": "bash",
+          "code": "veto init"
+        },
+        {
+          "label": "Terminal",
+          "run": "background",
+          "code": "veto serve"
+        }
+      ],
+      "after": "Leave it running and open a second terminal for the next steps."
+    },
+    {
+      "id": "guard",
+      "title": "Guard a tool",
+      "text": "Put one line above the function. Veto checks each call before the function runs, and records how it went. A refund of 900 with no order lookup is stopped.",
+      "blocks": [
+        {
+          "label": "Python",
+          "run": "python",
+          "code": "from veto_guard import Veto, VetoBlocked\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()\n\n\n@run.guard\ndef issue_refund(order_id: str, amount: float) -> dict:\n    return {\"refunded\": amount}\n\n\ntry:\n    issue_refund(\"A-1001\", 900.0)\nexcept VetoBlocked as blocked:\n    print(blocked.for_model())  # what to hand back to the model"
+        },
+        {
+          "label": "What it prints",
+          "run": "expect",
+          "code": "Veto blocked the issue_refund call, so it did not run. Reason: issue_refund called without a successful lookup_order for the same order_id in this run. Refund amount is missing or above the 500.0 cap. Refund above 100.0 requires approval. Next step: call lookup_order. Look up this order first, then try the refund again. Do not say it happened. Take the next step, then try again. If you cannot, tell the user this action was blocked and why."
+        }
+      ],
+      "after": "Start one run per conversation or task. Rules that look back only see calls from the same run."
+    },
+    {
+      "id": "dashboard",
+      "title": "Look at what happened",
+      "text": "Open http://127.0.0.1:8080/ui and sign in with your name and the admin token from .env. Calls lists every check, and Held shows calls waiting for a person.",
+      "blocks": [
+        {
+          "label": "Terminal",
+          "run": "bash",
+          "code": "grep VETO_ADMIN_TOKEN .env"
+        }
+      ]
+    },
+    {
+      "id": "rule",
+      "title": "Write a rule",
+      "text": "Add a file to the policies folder, check it, then restart the server to load it.",
+      "blocks": [
+        {
+          "label": "policies/mine.yaml",
+          "run": "file",
+          "code": "version: 1\npolicies:\n  - id: no-delete-orders\n    tools: [delete_order]\n    effect: block              # or require_approval\n    violation: \"true\"          # a CEL expression: when it is true, the call is stopped\n    message: An agent may never delete an order.\n    fix:                       # optional: what to tell the agent to do next\n      hint: Ask a person to delete it from the admin panel."
+        },
+        {
+          "label": "Terminal",
+          "run": "bash",
+          "code": "veto validate --policies ./policies"
+        },
+        {
+          "label": "Terminal",
+          "run": "background",
+          "code": "veto serve"
+        },
+        {
+          "label": "Python",
+          "run": "python",
+          "code": "from veto_guard import Veto, VetoBlocked\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()\n\n\n@run.guard\ndef delete_order(order_id: str) -> None: ...\n\n\ntry:\n    delete_order(\"A-1001\")\nexcept VetoBlocked as blocked:\n    print(blocked.for_model())"
+        },
+        {
+          "label": "What it prints",
+          "run": "expect",
+          "code": "Veto blocked the delete_order call, so it did not run. Reason: An agent may never delete an order. Next step: Ask a person to delete it from the admin panel. Do not say it happened. Take the next step, then try again. If you cannot, tell the user this action was blocked and why."
+        }
+      ],
+      "after": "A rule can use call, history, attempts, run and now (in UTC). To restart, stop the server with Ctrl-C and run veto serve again."
+    },
+    {
+      "id": "observe",
+      "title": "Watch before you block",
+      "text": "Not ready to stop anything? In observe mode every call runs, and Veto logs what it would have done. Switch back by starting the server without VETO_MODE.",
+      "blocks": [
+        {
+          "label": "Terminal",
+          "run": "background",
+          "code": "VETO_MODE=observe veto serve"
+        },
+        {
+          "label": "Python",
+          "run": "python",
+          "code": "from veto_guard import Veto\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()\n\n\n@run.guard\ndef issue_refund(order_id: str, amount: float) -> dict:\n    return {\"refunded\": amount}\n\n\nprint(issue_refund(\"A-1001\", 900.0))"
+        },
+        {
+          "label": "What it prints",
+          "run": "expect",
+          "code": "{'refunded': 900.0}"
+        }
+      ],
+      "after": "The line “would have been blocked (observe mode)” is logged to the log, not printed."
+    },
+    {
+      "id": "test",
+      "title": "Test your rules",
+      "text": "Write down calls and the answer each one should get, one per line. Veto replays them and shows every wrong answer.",
+      "blocks": [
+        {
+          "label": "mine.jsonl",
+          "run": "file",
+          "code": "{\"run_id\":\"t1\",\"step\":1,\"tool\":\"issue_refund\",\"args\":{\"order_id\":\"A-1001\",\"amount\":900},\"expect\":\"block\"}\n{\"run_id\":\"t2\",\"step\":1,\"tool\":\"delete_order\",\"args\":{\"order_id\":\"A-1001\"},\"expect\":\"block\"}"
+        },
+        {
+          "label": "Terminal",
+          "run": "bash",
+          "code": "veto test --policies ./policies --traces mine.jsonl"
+        }
+      ]
+    }
+  ]
+}

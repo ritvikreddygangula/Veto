@@ -1,0 +1,56 @@
+# Runs every command on the quickstart page (ui/src/data/quickstart.json) in a clean virtualenv.
+# Pushes and pull requests install packages built from this checkout, which is what would be
+# published. "Run workflow" with source=pypi installs what PyPI serves today: run it after a
+# release, and it fails until veto-server has been published.
+name: quickstart
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ui/src/data/quickstart.json"
+      - "scripts/check_quickstart.py"
+      - "src/**"
+      - "sdk/python/**"
+      - "policies/**"
+      - "pyproject.toml"
+      - ".github/workflows/quickstart.yml"
+  pull_request:
+    paths:
+      - "ui/src/data/quickstart.json"
+      - "scripts/check_quickstart.py"
+      - "src/**"
+      - "sdk/python/**"
+      - "policies/**"
+      - "pyproject.toml"
+      - ".github/workflows/quickstart.yml"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Where the packages come from
+        type: choice
+        options: [wheels, pypi]
+        default: wheels
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build the packages from this checkout
+        if: inputs.source != 'pypi'
+        run: |
+          uv build --out-dir dist
+          uv build sdk/python --out-dir dist
+      - name: Run the quickstart from those packages
+        if: inputs.source != 'pypi'
+        run: uv run python scripts/check_quickstart.py --wheels dist
+      - name: Run the quickstart from PyPI
+        if: inputs.source == 'pypi'
+        run: uv run python scripts/check_quickstart.py --pypi

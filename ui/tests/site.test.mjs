@@ -172,7 +172,7 @@ test('on a phone, the menu reaches every section and closes after a pick', async
   assert.equal(await page.locator('.top__nav').isVisible(), false);
   await page.click('[data-menu] summary');
   const links = page.locator('[data-menu] nav a');
-  assert.deepEqual(await links.allTextContents(), ['How it works', 'Try it', 'Rules', 'Proof', 'GitHub']);
+  assert.deepEqual(await links.allTextContents(), ['How it works', 'Try it', 'Rules', 'Proof', 'Docs', 'GitHub']);
   await links.filter({ hasText: 'Rules' }).click();
   await page.waitForURL(/#rules$/);
   assert.equal(await page.locator('[data-menu]').getAttribute('open'), null);
@@ -231,7 +231,7 @@ test('links that leave the site open in a new tab, and say so', async () => {
 
 test('the setup page marks the step being read', async () => {
   const { page, close } = await open('/start/');
-  for (const id of ['guard', 'test', 'mcp']) {
+  for (const id of ['guard', 'rule', 'test']) {
     await page.evaluate((x) => document.getElementById(x).scrollIntoView(), id);
     await page.waitForSelector(`[data-step][href="#${id}"][aria-current="step"]`, { timeout: 2000 });
     assert.equal(await page.locator('[data-step][aria-current]').count(), 1);

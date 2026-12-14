@@ -442,3 +442,58 @@ html:not(.js) .theme { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
 }
+
+/* ---------- Docs ---------- */
+.docs { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); padding: clamp(3rem, 6vw, 5rem) var(--edge) var(--space); }
+.docs__index { position: sticky; top: calc(var(--top-h) + 2rem); align-self: start; display: grid; gap: 1.75rem; max-height: calc(100vh - var(--top-h) - 4rem); overflow-y: auto; }
+.docs__group > p { font: 500 0.6875rem/1.4 var(--mono); font-stretch: 75%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); margin-bottom: 0.5rem; }
+.docs__group ul { border-left: 1px solid var(--hair); }
+.docs__group a { position: relative; display: block; padding: 0.4rem 0 0.4rem 1.1rem; font-size: 0.9375rem; color: var(--ink-2); }
+.docs__group a::before { content: ''; position: absolute; left: -2px; top: 0.3rem; bottom: 0.3rem; width: var(--line-w); background: var(--line); scale: 1 0; transform-origin: top; transition: scale 0.4s var(--out); }
+.docs__group a:hover, .docs__group a[aria-current='page'] { color: var(--ink); }
+.docs__group a[aria-current='page']::before, .docs__group a:hover::before, .docs__group a:focus-visible::before { scale: 1 1; }
+.docs__body { max-width: 46rem; min-width: 0; }
+.docs__body > h1 { font-size: clamp(2.25rem, 1.5rem + 2.5vw, 3.75rem); }
+.docs__body > .lede { margin-top: 1.1rem; }
+.prose { margin-top: clamp(2rem, 4vw, 3rem); color: var(--ink-2); }
+.prose > * + * { margin-top: 1.1rem; }
+.prose h2 { margin-top: 3rem; font-size: clamp(1.5rem, 1.25rem + 1vw, 2.125rem); color: var(--ink); scroll-margin-top: calc(var(--top-h) + 1rem); }
+.prose h3 { margin-top: 2rem; font: 600 1.0625rem/1.3 var(--sans); color: var(--ink); scroll-margin-top: calc(var(--top-h) + 1rem); }
+.prose ul, .prose ol { padding-left: 1.4rem; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li + li { margin-top: 0.4rem; }
+.prose a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+.prose a:hover { text-decoration-color: var(--line); text-underline-offset: 0.35em; }
+.prose :not(pre) > code { font-size: 0.85em; padding: 0.1em 0.35em; background: var(--panel); color: var(--ink); overflow-wrap: anywhere; }
+.prose pre { overflow-x: auto; padding: 1rem 1.25rem 1.25rem; font-size: 0.8125rem; line-height: 1.7; }
+.prose pre.astro-code { background-color: var(--night) !important; }
+.prose pre:focus-visible { outline-offset: -2px; }
+.prose blockquote { padding: 0.25rem 0 0.25rem 1.25rem; border-left: var(--line-w) solid var(--line); color: var(--ink); }
+.prose table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.prose th, .prose td { padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.prose th { font: 500 0.6875rem/1.4 var(--mono); font-stretch: 75%; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+.prose img { max-width: 100%; height: auto; border: 1px solid var(--hair); }
+.prose hr { border: 0; border-top: 1px solid var(--hair); margin-block: 2.5rem; }
+@media (max-width: 800px) {
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs__index { position: static; max-height: none; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); padding-bottom: 1.5rem; border-bottom: 1px solid var(--hair); }
+}
+
+/* ---------- Numbers ---------- */
+.numbers { max-width: 72rem; margin: 0 auto; padding: 5rem var(--gutter, 1.25rem) 3rem; }
+.numbers section { margin-top: 3.5rem; }
+.numbers h2 { margin-bottom: 0.75rem; }
+.numbers h3 { margin: 1.5rem 0 0.5rem; font-size: 1rem; }
+.numbers ul { padding-left: 1.1rem; max-width: 68ch; }
+.numbers li { margin: 0.35rem 0; }
+.numbers__cmd code { font-family: var(--mono); }
+.numbers table { width: 100%; margin: 1.25rem 0; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.numbers th, .numbers td { padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.numbers thead th { font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); }
+@media (max-width: 800px) {
+  .numbers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .numbers tr { display: block; padding: 0.6rem 0; border-bottom: 1px solid var(--hair); }
+  .numbers th, .numbers td { display: grid; grid-template-columns: 9rem 1fr; gap: 0.75rem; border: 0; padding: 0.15rem 0; }
+  .numbers th::before, .numbers td::before { content: attr(data-label); color: var(--soft); }
+}
