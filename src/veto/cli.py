@@ -16,12 +16,21 @@ from typing import Any, Literal
 import httpx
 import uvicorn
 
-from veto import approvals_cli, auto_cli, feedback_cli, policies_cli, shadow_cli, suggestions_cli
+from veto import (
+    approvals_cli,
+    auto_cli,
+    feedback_cli,
+    init_cli,
+    policies_cli,
+    shadow_cli,
+    suggestions_cli,
+)
 from veto.api.app import create_app
 from veto.api.notify import WebhookNotifier, parse_http_url
 from veto.assist import cli as assist_cli
 from veto.assist.suggest import suggest
 from veto.config import parse_duration_ms
+from veto.dotenv import load_dotenv
 from veto.engine import Engine
 from veto.feedback import parse_redact_paths
 from veto.logging import configure_logging
@@ -128,6 +137,7 @@ def _build_parser() -> argparse.ArgumentParser:
     feedback_cli.add_parser(sub)
     policies_cli.add_parser(sub)
     shadow_cli.add_parser(sub)
+    init_cli.add_parser(sub)
     suggestions_cli.add_parser(sub)
     auto_cli.add_parser(sub)
     return parser
@@ -427,7 +437,14 @@ def _test(
 
 
 def main(argv: list[str] | None = None) -> int:
+    words = sys.argv[1:] if argv is None else argv
+    if not words or words[0] != "init":
+        load_dotenv(
+            Path.cwd() / ".env"
+        )  # before the parser reads its defaults from the environment
     args = _build_parser().parse_args(argv)
+    if args.command == "init":
+        return init_cli.run_init(args)
     if args.command == "serve":
         return _serve(args.addr, args.policies, args.store, args.database_url, args.slow_eval_warn)
     if args.command == "policies":
