@@ -11,6 +11,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+veto-mcp-proxy = "veto_guard.mcp_proxy:main"
+
 [project.optional-dependencies]
 langchain = ["langchain-core"]
 crewai = ["crewai"]
