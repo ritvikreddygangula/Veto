@@ -8,6 +8,7 @@ from veto_guard.errors import (
     VetoRequestError,
     VetoUnavailable,
 )
+from veto_guard.tools import arun_tool_calls, protect, run_tool_calls
 
 __all__ = [
     "ApprovalRequired",
@@ -19,5 +20,8 @@ __all__ = [
     "VetoRequestError",
     "VetoUnavailable",
     "Violation",
+    "arun_tool_calls",
+    "protect",
+    "run_tool_calls",
 ]
 __version__ = "0.3.0"
