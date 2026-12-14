@@ -1,6 +1,6 @@
 [project]
 name = "veto-guard"
-version = "0.3.0"
+version = "0.4.0"
 description = "Put AI agent tool calls behind Veto policy checks."
 readme = "README.md"
 license = "MIT"
@@ -10,6 +10,13 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Typing :: Typed",
 ]
+
+[project.scripts]
+veto-mcp-proxy = "veto_guard.mcp_proxy:main"
+
+[project.optional-dependencies]
+langchain = ["langchain-core"]
+crewai = ["crewai"]
 
 [build-system]
 requires = ["hatchling"]

@@ -271,12 +271,13 @@ def test_each_guarded_call_sends_a_fresh_idempotency_key(
     assert len(keys) == 2 and all(keys) and keys[0] != keys[1]
 
 
-def test_async_functions_are_refused_at_decoration(make_veto: MakeVeto) -> None:
+def test_async_generators_are_refused_at_decoration(make_veto: MakeVeto) -> None:
     run = make_veto().run("r")
 
-    async def tool() -> None: ...
+    async def tool():  # type: ignore[no-untyped-def]
+        yield 1
 
-    with pytest.raises(TypeError, match="sync"):
+    with pytest.raises(TypeError, match="async generator"):
         run.guard(tool)
 
 

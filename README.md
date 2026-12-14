@@ -85,6 +85,29 @@ except (VetoBlocked, ApprovalRequired) as exc:
 
 If Veto is down, guarded tools raise `VetoUnavailable` (or run unchecked with `fail_mode="open"`).
 
+## Integrations
+
+All of these live in `veto-guard`; every one has a runnable example in [examples/](examples/) that shows an allowed, a held and a blocked call against a local server.
+
+| You use | Do this | Example |
+|---|---|---|
+| async tools | `@run.guard` on an `async def`, nothing else changes | |
+| OpenAI or Anthropic tool loop | `run_tool_calls(run, response_tool_calls, tools)` returns the messages to send back; `arun_tool_calls` for async tools | [tool_loop.py](examples/tool_loop.py) |
+| LangChain, LangGraph | `protect_tools(run, tools)` from `veto_guard.langchain` (`pip install veto-guard[langchain]`); LangGraph's `ToolNode` takes the same tools | [langchain_tools.py](examples/langchain_tools.py) |
+| CrewAI | `protect_tools(run, tools)` from `veto_guard.crewai` (`pip install veto-guard[crewai]`) | [crewai_tools.py](examples/crewai_tools.py) |
+| any MCP server | `veto-mcp-proxy --url http://127.0.0.1:8080 -- <server command>` | [mcp_proxy_demo.py](examples/mcp_proxy_demo.py) |
+
+A blocked or held call comes back to the model as the tool result, in words it can pass on to the user ("Veto blocked the issue_refund call, so it did not run. Reason: ..."), and the agent carries on. LangChain and CrewAI take `raise_on_block=True` if you want the exception instead.
+
+**MCP in Claude Desktop** (or any client with an `mcpServers` config): replace the server's command with the proxy.
+
+```json
+{"mcpServers": {"shop": {"command": "veto-mcp-proxy",
+  "args": ["--url", "http://127.0.0.1:8080", "--", "npx", "your-mcp-server"]}}}
+```
+
+The proxy checks every `tools/call`, forwards the allowed ones, and answers a blocked or held one with an error result the model can read, so the real server never sees it. It fails closed: Veto unreachable, a batch, a repeated JSON key or a malformed `tools/call` is refused (`--fail-open` runs unreachable-Veto calls unchecked). A call is checked as it arrives, so a rule that needs an earlier call's outcome sees it once that call's answer has passed through; clients that wait for each answer (the usual case) are fine.
+
 ## Observe first
 
 Not ready to block anything? Start the server with `VETO_MODE=observe`. Every call runs, Veto records what the rules would have decided, and nothing is blocked or held:

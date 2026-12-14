@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import logging
@@ -31,8 +32,8 @@ def make_guard(
     on_pending: Callable[[str, str], None] | None = None,
 ) -> GuardDecorator:
     def decorate[**P, R](fn: Callable[P, R], /) -> Callable[P, R]:
-        if inspect.iscoroutinefunction(fn) or inspect.isasyncgenfunction(fn):
-            raise TypeError("veto-guard is sync only; cannot guard an async function")
+        if inspect.isasyncgenfunction(fn):
+            raise TypeError("cannot guard an async generator function; return a list instead")
         if inspect.isgeneratorfunction(fn):
             # The body would run after the report, so failures during iteration go unseen.
             raise TypeError("cannot guard a generator function; return a list instead")
@@ -43,32 +44,38 @@ def make_guard(
             )
         sig = inspect.signature(fn)
 
+        if inspect.iscoroutinefunction(fn):
+
+            @functools.wraps(fn)
+            async def guarded_async(*args: P.args, **kwargs: P.kwargs) -> Any:
+                payload = encode_args(sig, args, kwargs)
+                # The client is blocking, so its calls run in a thread and the loop stays free.
+                decision = await asyncio.to_thread(
+                    _gate, run, name, payload, wait_for_approval, on_pending
+                )
+                if decision is None:
+                    return await fn(*args, **kwargs)
+                try:
+                    value = await fn(*args, **kwargs)
+                except asyncio.CancelledError:
+                    _report(run, decision.call_id, "failed", {"error": "CancelledError"})
+                    raise
+                except Exception as exc:
+                    _report(run, decision.call_id, "failed", {"error": type(exc).__name__})
+                    raise
+                await asyncio.to_thread(
+                    _report, run, decision.call_id, "succeeded", shape_result(value)
+                )
+                return value
+
+            return guarded_async  # type: ignore[return-value]
+
         @functools.wraps(fn)
         def guarded(*args: P.args, **kwargs: P.kwargs) -> R:
             payload = encode_args(sig, args, kwargs)
-            try:
-                decision = run.check(name, payload)
-            except VetoUnavailable as exc:
-                if run.veto.fail_mode != "open":
-                    raise
-                log.warning(
-                    "Veto unavailable, running %s unchecked (fail_mode=open): %s", name, exc
-                )
+            decision = _gate(run, name, payload, wait_for_approval, on_pending)
+            if decision is None:
                 return fn(*args, **kwargs)
-            if decision.observed:
-                reasons = " ".join(v.message for v in decision.violations)
-                log.warning(
-                    "%s would have been %s (observe mode): %s",
-                    name,
-                    "blocked" if decision.observed == "block" else "held for approval",
-                    reasons or "no reason given",
-                )
-            if decision.decision == "block":
-                raise VetoBlocked(decision.violations, decision.call_id, name)
-            if decision.decision == "require_approval":
-                if wait_for_approval is None:
-                    raise ApprovalRequired(decision.violations, decision.call_id, name)
-                _await_approval(run, decision, name, wait_for_approval, on_pending)
             try:
                 value = fn(*args, **kwargs)
             except Exception as exc:
@@ -80,6 +87,39 @@ def make_guard(
         return guarded
 
     return decorate
+
+
+def _gate(
+    run: Run,
+    name: str,
+    payload: dict[str, Any],
+    wait_for_approval: float | None,
+    on_pending: Callable[[str, str], None] | None,
+) -> Decision | None:
+    """Check a call and settle holds. Returns the decision when the tool may run, or None
+    when Veto was unreachable and fail_mode is "open" (run unchecked, report nothing)."""
+    try:
+        decision = run.check(name, payload)
+    except VetoUnavailable as exc:
+        if run.veto.fail_mode != "open":
+            raise
+        log.warning("Veto unavailable, running %s unchecked (fail_mode=open): %s", name, exc)
+        return None
+    if decision.observed:
+        reasons = " ".join(v.message for v in decision.violations)
+        log.warning(
+            "%s would have been %s (observe mode): %s",
+            name,
+            "blocked" if decision.observed == "block" else "held for approval",
+            reasons or "no reason given",
+        )
+    if decision.decision == "block":
+        raise VetoBlocked(decision.violations, decision.call_id, name)
+    if decision.decision == "require_approval":
+        if wait_for_approval is None:
+            raise ApprovalRequired(decision.violations, decision.call_id, name)
+        _await_approval(run, decision, name, wait_for_approval, on_pending)
+    return decision
 
 
 def _await_approval(

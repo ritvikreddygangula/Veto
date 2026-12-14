@@ -32,4 +32,4 @@ def issue_refund(order_id: str, amount: float) -> dict: ...
 
 If a person approves, the tool runs and its result is reported as usual. If they deny it, `VetoBlocked` is raised with their reason. If nobody answers in time, `ApprovalRequired` is raised and its `for_model()` says Veto is still waiting for a person. Pass `on_pending=lambda call_id, tool: ...` to be told when the wait starts. Without `wait_for_approval`, nothing changes. `run.wait_for_approval(call_id, timeout=30)` does the polling by itself and returns `"approved"`, `"denied"` or `"pending"`. Errors reaching Veto are raised, never treated as approval.
 
-Depends only on `httpx`. Sync only.
+Depends only on `httpx`. Sync and async tools. Adapters for the OpenAI/Anthropic tool loop, LangChain/LangGraph, CrewAI and a stdio MCP proxy (`veto-mcp-proxy`) are in the [repo README](https://github.com/ritvikreddygangula/Veto#integrations).

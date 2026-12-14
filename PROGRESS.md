@@ -757,3 +757,9 @@ Only real measurements, with the command, date and hardware.
 - `/ui` serves a static dashboard from the wheel (Held with user history, Calls with receipts, Rules, Suggestions and hints). Admin API: `GET /v1/admin/calls`, `/v1/admin/calls/{id}`, `/v1/admin/hints`; `/v1/approvals` items carry `agent_id` and `user_history`; `/healthz` reports `mode`. Migration 010 indexes user history. D-057, D-058.
 - Checked in a real browser: sign-in, approve and "approve all like this", no CSP violations. Not yet done: phone-width pass and the visual-QA fix list.
 - Your steps: push `feat/dashboard` and merge. A release needs `version` 0.2.0 in `pyproject.toml`.
+
+### 2026-12-14: Integrations (`feat/integrations`)
+- `veto-guard` 0.4.0: async `@run.guard`; `protect` / `run_tool_calls` / `arun_tool_calls` for OpenAI and Anthropic tool calls; `veto_guard.langchain` (real `StructuredTool` and LangGraph `ToolNode` in tests); `veto_guard.crewai` (fake module only); `veto-mcp-proxy` (also run through a real MCP client and a real MCP server by hand). Examples in `examples/`. D-059.
+- Also fixed: tests ignore a `.env` in the repo root (a `veto init` in a clone broke 8 CLI tests).
+- Your steps: push, merge. Merging publishes `veto-guard` 0.4.0 (publish-sdk runs on a version bump).
+
