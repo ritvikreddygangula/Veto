@@ -773,3 +773,10 @@ Only real measurements, with the command, date and hardware.
 - `/docs/` has 17 pages (sidebar from `ui/src/data/docs.json`), moved from the README, plus four integration pages. `/start/` is rendered from `quickstart.json`, and `scripts/check_quickstart.py` runs every block in a clean virtualenv in CI (`quickstart.yml`: wheels on each PR, PyPI by hand). `/numbers/` shows the benchmark and eval tables with their commands and caveats. README is about 70 lines. D-061.
 - Removed `tests/test_ui_snippets.py` (it cut snippets out of the old page; the check script replaces it).
 - Your steps: push, merge (merging deploys the site). `veto-server` is not on PyPI yet, so the live quickstart's `pip install veto-server` fails until you publish it; then run the quickstart workflow with `source=pypi`.
+
+### 2026-12-15: Launch video for social (`veto-video/`, not committed)
+- Remotion project, 41 s, two cuts in `veto-video/out/`: `veto-1920x1080.mp4`, `veto-1080x1920.mp4`, plus thumbnails and `share-copy.txt`. Third version; the text-heavy v1 and the chatbot-refund v2 were rejected and deleted.
+- Story: a hidden comment in a GitHub issue makes an agent read `.env` and post it out; with Veto the post is blocked. Then a 3:07am prod delete held for a person, then a zoom from readable disasters to ~1,000 agents. Logo and closing page unchanged from v1.
+- Every block and hold shown is a case in `veto-video/proof/scenes.jsonl`; `veto-video/proof/run.sh` replays them on the real engine against `proof/policies/launch.yaml` (23/23). These rules are not in the starter set.
+- `src/timing.ts` drives motion and sound; `npm run render` rebuilds both. `remotion.config.ts` points at Playwright's headless Chromium. Remotion's ffmpeg has no `freezedetect`; check for still stretches by diffing extracted frames.
+- Your steps: watch with sound, decide whether to commit `veto-video/`.

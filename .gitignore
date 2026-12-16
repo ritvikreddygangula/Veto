@@ -41,3 +41,4 @@ ui/.jury/
 # Local demos and walkthroughs (not part of the product)
 demonstration/
 !ui/src/data/
+veto-video/
