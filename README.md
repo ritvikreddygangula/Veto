@@ -12,11 +12,11 @@ def issue_refund(order_id: str, amount: float) -> dict: ...
 issue_refund("A-1001", 900.0)  # raises VetoBlocked: no lookup of A-1001 first, over the 500 cap
 ```
 
-About 14 µs per check, and 488 of 488 labeled test calls decided correctly ([benchmarks](docs/BENCHMARKS.md), [eval log](docs/EVAL_LOG.md)).
+Rules evaluate in about 14 µs (the engine alone; a check through the server takes about 1 ms). 488 of 488 labeled test calls, which we wrote ourselves, are decided correctly ([benchmarks](docs/BENCHMARKS.md), [eval log](docs/EVAL_LOG.md)).
 
 ## Quick start
 
-Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). No clone.
+Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/). No clone. Your agent's project needs 3.12+ too, for `veto-guard`.
 
 ```bash
 mkdir my-agent && cd my-agent
