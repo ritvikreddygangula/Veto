@@ -62,6 +62,15 @@ const versus: [string, (boolean | string)[]][] = [
   ['Same answer every time, no model judging', ['often not', true, false, true]],
   ['Tells the model why it was stopped', [false, false, false, true]],
   ['A record of every decision', [false, false, true, true]],
+  ['Learns from your approvals, tested before it changes', [false, false, false, true]],
+];
+
+// Fewer asks over time: a real run on veto-server 0.1.0 from PyPI (2026-12-16), three approvals
+// of damaged refunds up to 250, then generate, shadow and accept. Numbers are from that run.
+const learned: [string, string, string][] = [
+  ['Refund 240, damaged', 'Needs a person', 'Allowed'],
+  ['Refund 251, damaged', 'Needs a person', 'Needs a person'],
+  ['Refund 240, late delivery', 'Needs a person', 'Needs a person'],
 ];
 const mark = (v: boolean | string) => (v === true ? '✓' : v === false ? '–' : v);
 const said = (v: boolean | string) => (v === true ? 'yes' : v === false ? 'no' : v);
@@ -245,6 +254,34 @@ const n = (v: number) => v.toLocaleString('en-US');
         <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 900)</code><b>Would have been blocked</b></p>
       </li>
     </ul>
+  </section>
+
+  <section id="learns" class="learns" aria-labelledby="learns-title">
+    <header class="head">
+      <h2 id="learns-title">Fewer asks over time</h2>
+      <p>Approve the same kind of call a few times and Veto suggests the rule. Nothing changes until it passes its tests and you accept.</p>
+    </header>
+    <div class="learns__body">
+      <ol class="learns__steps">
+        <li><b>You approve three alike</b><code>--scope category --equals category=damaged --max amount=250</code></li>
+        <li><b>Veto suggests one rule change</b><code>+ unless category is damaged and amount ≤ 250</code></li>
+        <li><b>It is tested on your calls</b><code>6 checks passed, 9 edge cases unchanged</code></li>
+        <li><b>It runs in shadow on live traffic</b><code>28 checks, 0 unexpected answers</code></li>
+        <li><b>You accept, or it turns on within your limits</b><code>in bounded mode it undoes itself if errors rise</code></li>
+      </ol>
+      <figure class="learns__after panel">
+        <figcaption class="label">The same calls, before and after</figcaption>
+        <table>
+          <thead><tr><th scope="col"><span class="sr">Call</span></th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+          <tbody>
+            {learned.map(([call, before, after]) => (
+              <tr data-changed={String(before !== after)}><th scope="row">{call}</th><td>{before}</td><td>{after}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="note">From a real run of veto-server 0.1.0. No model decides: the rule is built from the scope your reviewers gave.</p>
+      </figure>
+    </div>
   </section>
 
   <section id="rules" class="rules" aria-labelledby="rules-title">

@@ -7,10 +7,10 @@ description: Every change to the rules is a version you can compare, activate an
 Every published rule set is stored whole and never edited. The server starts from `--policies`, publishes it as the first version, and from then on the stored active version is what decides. Change rules by publishing, not by editing files and restarting:
 
 ```bash
-uv run veto policies list
-uv run veto policies publish policies/ --author dana     # compiled here first, then on the server
-uv run veto policies diff sha256:0d2415bf0382            # against the active version
-uv run veto policies rollback sha256:0d2415bf0382
+veto policies list
+veto policies publish policies/ --author dana     # compiled here first, then on the server
+veto policies diff sha256:0d2415bf0382            # against the active version
+veto policies rollback sha256:0d2415bf0382
 ```
 
 ```

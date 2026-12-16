@@ -7,14 +7,15 @@ description: Veto proposes a rule change from how your admins decide, and can ac
 When admins keep approving the same kind of call, Veto can propose the rule change instead of making you write it. It never changes a rule on its own.
 
 ```bash
+veto auto set issue_refund --mode suggest   # every tool starts in manual
 # approve held calls as a category, not just once
-uv run veto approvals approve CALL --scope category --max amount=250 --equals category=damaged
+veto approvals approve CALL --scope category --max amount=250 --equals category=damaged
 # after three decisions that agree
-uv run veto suggestions generate --traces testdata/traces
-uv run veto suggestions show 01M9P3XWA4A7ZVRXJD3BQCX9D2
-uv run veto suggestions shadow 01M9P3XWA4A7ZVRXJD3BQCX9D2
+veto suggestions generate --traces mine.jsonl   # your labeled calls (quickstart, last step)
+veto suggestions show 01M9P3XWA4A7ZVRXJD3BQCX9D2
+veto suggestions shadow 01M9P3XWA4A7ZVRXJD3BQCX9D2
 # ... let calls through ...
-uv run veto suggestions accept 01M9P3XWA4A7ZVRXJD3BQCX9D2
+veto suggestions accept 01M9P3XWA4A7ZVRXJD3BQCX9D2
 ```
 
 ```
@@ -33,7 +34,7 @@ gates:
 shadow: 31 checks, 8 disagreements, 0 unexpected
 ```
 
-Suggestions are off until a tool is switched on: `veto auto set issue_refund --mode suggest` (every tool is `manual` by default, see "Automatic activation").
+**Switch it on first:** every tool is `manual` by default, so nothing is proposed until you run `veto auto set issue_refund --mode suggest` (see "Automatic activation").
 
 A suggestion is a change to one rule. A rule that held the calls becomes "held, unless the call is inside the scope the admins approved": their lowest ceiling, their `arg_equals` values, and the trusted facts every one of them carried. Denials make a new durable hold instead. It proposes only after `--min-agree` decisions (default 3) that agree, and it says why it stays silent when decisions conflict, overlap an opposite decision, carry different facts, or name no scope. It never touches a locked rule or a block rule.
 
@@ -48,11 +49,11 @@ A suggestion is a change to one rule. A rule that held the calls becomes "held, 
 Each tool has a mode. `manual` (the default) keeps feedback and proposes nothing. `suggest` proposes and waits for a person (above). `bounded` lets a tested suggestion turn on by itself, inside limits you write, and take itself back if the tool starts to misbehave.
 
 ```bash
-uv run veto auto set issue_refund --mode bounded \
+veto auto set issue_refund --mode bounded \
     --equals category=damaged,defective --ceiling amount=300 \
     --min-feedback 5 --min-checks 50 --min-shadow-minutes 60 --watch-minutes 120
-uv run veto auto run --dry-run      # what would happen, and why anything waits
-uv run veto auto activations        # what was activated by itself, and how it went
+veto auto run --dry-run      # what would happen, and why anything waits
+veto auto activations        # what was activated by itself, and how it went
 ```
 
 A suggestion activates by itself only when all of these hold: it narrows a rule (a new `hold` rule always waits for you); its scope pins every `--equals` argument to an allowed value and caps every `--ceiling` argument at or below the limit (a scope that says nothing about a limited argument is outside); it rests on `--min-feedback` agreeing decisions; its shadow run has `--min-checks` checks, no unexpected disagreement, and began `--min-shadow-minutes` ago; and no earlier automatic change to that tool is still being watched. Locked rules are never touched. Anything outside waits for you, exactly as in `suggest` mode.

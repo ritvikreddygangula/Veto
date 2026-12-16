@@ -500,7 +500,22 @@ html:not(.js) .theme { display: none; }
 }
 
 /* Two pieces: the agent asks, the server is the line, three answers come out. */
-.pieces, .fits, .why { margin: var(--space) var(--edge) 0; }
+.pieces, .fits, .why, .learns { margin: var(--space) var(--edge) 0; }
+
+/* Fewer asks over time: the steps on the left, what changed on the right. */
+.learns__body { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 2rem clamp(2rem, 4vw, 3.5rem); align-items: start; }
+.learns__steps { counter-reset: learn; display: grid; }
+.learns__steps li { counter-increment: learn; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.2rem 0; padding: 1rem 0; border-top: 1px solid var(--hair); }
+.learns__steps li::before { content: counter(learn); grid-row: span 2; font-family: var(--mono); font-stretch: 75%; font-size: 0.8125rem; color: var(--line-ink); padding-top: 0.15rem; }
+.learns__steps b { font-weight: 600; }
+.learns__steps code { font-size: 0.75rem; color: var(--soft); overflow-wrap: anywhere; }
+.learns__after { display: grid; gap: 1rem; padding: 1.5rem; }
+.learns__after table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.learns__after th, .learns__after td { padding: 0.65rem 0.5rem 0.65rem 0; border-bottom: 1px solid var(--hair); text-align: left; }
+.learns__after thead th { font-weight: 560; color: var(--soft); font-size: 0.8125rem; }
+.learns__after tbody th { font-weight: 420; }
+.learns__after td { color: var(--soft); white-space: nowrap; }
+.learns__after [data-changed='true'] td:last-child { color: var(--ink); font-weight: 640; box-shadow: inset var(--line-w) 0 0 var(--line); padding-left: 0.6rem; }
 .parts { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 0 1rem; }
 .start .parts { margin-top: 2rem; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 .start .parts__out { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 1rem; }
@@ -568,6 +583,7 @@ html:not(.js) .theme { display: none; }
   .parts__out, .start .parts__out { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; }
   .fits__tabs { gap: 0 1.25rem; }
   .fits__pane { grid-template-columns: minmax(0, 1fr); }
+  .learns__body { grid-template-columns: minmax(0, 1fr); }
   .try__calls .key { margin-top: 1.5rem; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats li:nth-child(3) { padding-left: 0; border-left: 0; }

@@ -6,7 +6,7 @@ description: Docker, Postgres, the environment variables, and what to keep priva
 
 ```bash
 make docker-build && make docker-run                                # Docker
-uv run veto serve --store postgres --database-url postgresql://...  # keep runs in Postgres
+veto serve --store postgres --database-url postgresql://...  # keep runs in Postgres
 ```
 
 | Endpoint | |

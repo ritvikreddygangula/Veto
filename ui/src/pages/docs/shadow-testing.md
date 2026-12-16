@@ -7,8 +7,8 @@ description: Try a rule change on live traffic without changing any answer.
 Before you activate a rule change, run it next to the live rules on real traffic. Publish the new version without activating it (`veto policies publish` then `veto policies rollback <old>`, or publish and roll back), then:
 
 ```bash
-uv run veto shadow set sha256:af0c3a8a94d8      # one candidate at a time; `veto shadow clear` stops
-uv run veto shadow report
+veto shadow set sha256:af0c3a8a94d8      # one candidate at a time; `veto shadow clear` stops
+veto shadow report
 ```
 
 ```
@@ -27,7 +27,7 @@ Every check is answered by the active rules first. After the answer is sent, the
 To test a change against what admins decided and against boundary cases, replay them with `veto test`:
 
 ```bash
-VETO_ADMIN_TOKEN=... uv run veto test --policies candidate/ --feedback \
+VETO_ADMIN_TOKEN=... veto test --policies candidate/ --feedback \
     --counterexamples --baseline policies/
 ```
 
