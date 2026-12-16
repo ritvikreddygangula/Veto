@@ -42,3 +42,6 @@ ui/.jury/
 demonstration/
 !ui/src/data/
 veto-video/
+# Internal planning notes, kept locally
+/PROGRESS.md
+/docs/superpowers/
