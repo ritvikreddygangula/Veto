@@ -44,7 +44,12 @@ is allowed. The word beside each row says the same thing, for anyone who doesn't
   - Archivo for text.
   - Martian Mono for calls, code and small labels.
   - Each has a fallback face tuned to its measurements so the page does not move when it loads.
-- **Shape:** square corners everywhere.
+- **Shape:** soft corners, scaled to size: 6px for chips, 10 to 14px for cards inside cards, 22px for
+  panels and sections, pills for buttons and tabs. Nothing is square. Changed 2026-12-16, at the
+  owner's request; the page was square before.
+- **Nav:** one glass island floating at the top (brand, links, theme, Set it up). A pill slides
+  under the link you point at with a soft spring, and rests on the section you are reading. The
+  integration tabs use the same pill as a small segmented control.
 - **Motion:** GSAP. A call travels in with `power3.in`, then crosses with `power3.out`, waits
   on the line, or squashes against it and settles. Everything runs only while on screen, and
   nothing moves under reduced motion; the static page shows a finished run.
@@ -57,7 +62,8 @@ Home    hero        headline, one sentence, two actions, pip install | a live ru
         how         three steps on navy | one call at a time goes to the line, the rule that
                     decides lights up on it, the answer comes back
         try it      the calls you can make | the answer, and your run as rows
-        can do      six cards, each a title, a line and a small picture of the real thing
+        can do      six cards, each a drawn picture of the real thing first, then a title and a line
+        learns      three frames: three approvals, the rule Veto offers, the next call needs nobody
         rules       on navy: six rules in plain words | the YAML Veto reads
         proof       23 unsafe calls got past, a bar; then 0, counting down; three measured numbers
         close       "Veto" with the line through it, what the word means, the two actions

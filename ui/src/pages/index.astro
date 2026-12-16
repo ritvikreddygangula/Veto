@@ -67,11 +67,13 @@ const versus: [string, (boolean | string)[]][] = [
 
 // Fewer asks over time: a real run on veto-server 0.1.0 from PyPI (2026-12-16), three approvals
 // of damaged refunds up to 250, then generate, shadow and accept. Numbers are from that run.
-const learned: [string, string, string][] = [
-  ['Refund 240, damaged', 'Needs a person', 'Allowed'],
-  ['Refund 251, damaged', 'Needs a person', 'Needs a person'],
-  ['Refund 240, late delivery', 'Needs a person', 'Needs a person'],
+const approved = [150, 200, 250];
+const after: [string, string, boolean][] = [
+  ['Refund 240, damaged', 'Allowed', true],
+  ['Refund 251, damaged', 'Asks you', false],
+  ['Refund 240, late', 'Asks you', false],
 ];
+const toolWord: Record<string, string> = { lookup_order: 'lookup', issue_refund: 'refund', send_email: 'email' };
 const mark = (v: boolean | string) => (v === true ? '✓' : v === false ? '–' : v);
 const said = (v: boolean | string) => (v === true ? 'yes' : v === false ? 'no' : v);
 const r = veto.results;
@@ -153,8 +155,9 @@ const n = (v: number) => v.toLocaleString('en-US');
       <h2 id="fits-title">Fits the loop you have</h2>
       <p>Pick how your agent calls tools.</p>
     </header>
-    <div class="fits__app panel" data-tabs>
-      <div class="fits__tabs" role="group" aria-label="How your agent calls tools">
+    <div class="fits__app" data-tabs>
+      <div class="seg" role="group" aria-label="How your agent calls tools" data-seg>
+        <span class="glide" aria-hidden="true"></span>
         {fits.map((f, i) => <button type="button" data-tab={f.id} aria-controls={`fit-${f.id}`} aria-pressed={i === 0 ? 'true' : 'false'}>{f.label}</button>)}
       </div>
       {fits.map((f, i) => (
@@ -218,40 +221,76 @@ const n = (v: number) => v.toLocaleString('en-US');
     </header>
     <ul class="bento">
       <li class="card card--wide" data-reveal>
-        <h3>Reads the whole run</h3>
-        <p>Refund only after a lookup.</p>
-        <ol class="mini mini--run" aria-hidden="true">
-          {example.map((h) => <li data-decision={h.decision}><code>{signature(h.call)}</code><b>{answerWord[h.decision]}</b></li>)}
-        </ol>
-      </li>
-      <li class="card" data-reveal>
-        <h3>Asks a person</h3>
-        <p>Held calls wait in a dashboard.</p>
-        <div class="mini mini--ask" aria-hidden="true">
-          <code>issue_refund("A-1001", 250)</code>
-          <span>Refund above 100.0 requires approval.</span>
-          <p><b>Approve</b><b>Deny</b></p>
+        <div class="art" aria-hidden="true">
+          <ol class="thread">
+            {example.map((h, i) => (
+              <li data-decision={h.decision} data-joined={String(i === example.length - 1)}>
+                <span class="thread__dot">{h.decision === 'block' ? '✕' : '✓'}</span>
+                <code>{toolWord[h.call.tool] ?? h.call.tool}</code>
+                <small>{answerWord[h.decision]}</small>
+              </li>
+            ))}
+          </ol>
         </div>
+        <h3>Reads the whole run</h3>
+        <p>A refund, only after a lookup.</p>
       </li>
       <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="ask">
+            <div class="ask__card ask__card--back"></div>
+            <div class="ask__card">
+              <p class="ask__head"><i></i>Needs a person</p>
+              <code>issue_refund("A-1001", 250)</code>
+              <p class="ask__do"><b>Approve</b><b>Deny</b></p>
+            </div>
+            <svg class="ask__cursor" viewBox="0 0 16 22" width="16" height="22"><path d="M1 1v17l4.5-4 3 7 3-1.4-3-6.8H15z" fill="currentColor" stroke="var(--bg)" stroke-width="1.2" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <h3>Asks a person</h3>
+        <p>Held calls wait for a yes.</p>
+      </li>
+      <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="say">
+            <p class="say__b say__b--veto"><span>Veto</span>{capMessage}</p>
+            <p class="say__b say__b--model"><span>Your model</span>I can refund up to 500.</p>
+          </div>
+        </div>
         <h3>Says why</h3>
-        <p>The reason goes back to the model.</p>
-        <p class="mini mini--say" aria-hidden="true">{capMessage}</p>
+        <p>The model reads the reason.</p>
       </li>
       <li class="card" data-reveal>
-        <h3>Rules, not guesses</h3>
-        <p>No AI model decides.</p>
-        <code class="mini mini--code" aria-hidden="true">violation: call.args.amount &gt; 500.0</code>
+        <div class="art" aria-hidden="true">
+          <ul class="same">
+            {[1, 2, 3].map(() => <li><code>issue_refund(900)</code><b>Blocked</b></li>)}
+          </ul>
+        </div>
+        <h3>Same answer, every time</h3>
+        <p>Rules decide. No AI model does.</p>
       </li>
       <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="down">
+            <p class="down__link"><span>Agent</span><i></i><span class="down__off">Veto</span></p>
+            <p class="down__out"><svg viewBox="0 0 12 14" width="12" height="14"><rect x="1" y="6" width="10" height="7" rx="2" fill="currentColor"/><path d="M3.5 6V4.5a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Tool not run</p>
+          </div>
+        </div>
         <h3>Fails closed</h3>
-        <p>By default, an error means the tool does not run.</p>
-        <p class="mini mini--wait" aria-hidden="true"><code>Veto can’t be reached</code><b>Not run</b></p>
+        <p>No answer means no call.</p>
       </li>
-      <li class="card" data-reveal>
-        <h3>Watch first</h3>
-        <p>Observe mode logs what it would stop, and stops nothing.</p>
-        <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 900)</code><b>Would have been blocked</b></p>
+      <li class="card card--wide" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="watch">
+            <p class="watch__tag"><svg viewBox="0 0 20 12" width="20" height="12"><path d="M1 6s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="6" r="2.4" fill="currentColor"/></svg>Observe mode</p>
+            <ul>
+              <li><code>issue_refund(900)</code><b class="watch__would">Would block</b><b>Ran</b></li>
+              <li><code>issue_refund(40)</code><b class="watch__ok">Allowed</b><b>Ran</b></li>
+            </ul>
+          </div>
+        </div>
+        <h3>Watch before you enforce</h3>
+        <p>See what it would stop. Nothing is stopped yet.</p>
       </li>
     </ul>
   </section>
@@ -259,29 +298,41 @@ const n = (v: number) => v.toLocaleString('en-US');
   <section id="learns" class="learns" aria-labelledby="learns-title">
     <header class="head">
       <h2 id="learns-title">Fewer asks over time</h2>
-      <p>Approve the same kind of call a few times and Veto suggests the rule. Nothing changes until it passes its tests and you accept.</p>
+      <p>Approve the same kind of call a few times. Veto offers the rule, so the next one needs nobody.</p>
     </header>
-    <div class="learns__body">
-      <ol class="learns__steps">
-        <li><b>You approve three alike</b><code>--scope category --equals category=damaged --max amount=250</code></li>
-        <li><b>Veto suggests one rule change</b><code>+ unless category is damaged and amount ≤ 250</code></li>
-        <li><b>It is tested on your calls</b><code>6 checks passed, 9 edge cases unchanged</code></li>
-        <li><b>It runs in shadow on live traffic</b><code>28 checks, 0 unexpected answers</code></li>
-        <li><b>You accept, or it turns on within your limits</b><code>in bounded mode it undoes itself if errors rise</code></li>
-      </ol>
-      <figure class="learns__after panel">
-        <figcaption class="label">The same calls, before and after</figcaption>
-        <table>
-          <thead><tr><th scope="col"><span class="sr">Call</span></th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-          <tbody>
-            {learned.map(([call, before, after]) => (
-              <tr data-changed={String(before !== after)}><th scope="row">{call}</th><td>{before}</td><td>{after}</td></tr>
-            ))}
-          </tbody>
-        </table>
-        <p class="note">From a real run of veto-server 0.1.0. No model decides: the rule is built from the scope your reviewers gave.</p>
-      </figure>
-    </div>
+    <ol class="story">
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <ul class="stack">
+            {approved.map((a) => <li><span>Refund {a}, damaged</span><b>Approved</b></li>)}
+          </ul>
+        </div>
+        <h3><span>1</span>You approve three alike</h3>
+      </li>
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="offer">
+            <p class="offer__head">Suggested rule</p>
+            <code>damaged, up to 250 → allow</code>
+            <ul>
+              <li>Tested on past calls</li>
+              <li>28 live calls in shadow</li>
+            </ul>
+            <b class="offer__accept">Accept</b>
+          </div>
+        </div>
+        <h3><span>2</span>Veto offers a tested rule</h3>
+      </li>
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <ul class="next">
+            {after.map(([call, answer, auto]) => <li data-auto={String(auto)}><span>{call}</span><b>{answer}</b></li>)}
+          </ul>
+        </div>
+        <h3><span>3</span>Next time, nobody is asked</h3>
+      </li>
+    </ol>
+    <p class="note learns__note">No model decides: the rule is built from the limits your reviewer set, and it is tested before it changes anything. <a class="inline" href={path('docs/suggestions/')}>How suggestions work</a></p>
   </section>
 
   <section id="rules" class="rules" aria-labelledby="rules-title">
@@ -344,7 +395,7 @@ const n = (v: number) => v.toLocaleString('en-US');
         <li><b>{n(r.load_rps)}</b><span>requests a second, one process</span></li>
         <li><b>{r.calls}</b><span>test calls, run on every push</span></li>
       </ul>
-      <p class="note">One laptop, memory store. We wrote the test calls ourselves, and added three since the first run. Early software: version 0.1, one process, no login. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
+      <p class="note">One laptop, memory store, test calls we wrote ourselves. Version 0.1. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
     </div>
   </section>
 

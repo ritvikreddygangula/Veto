@@ -2,6 +2,7 @@
 // buttons. The page is complete without it. Motion verb: a call travels to the line, then crosses,
 // waits on it, or stops dead.
 import { gsap } from 'gsap';
+import { glide } from './glide';
 import { answerWord, reasonFor, short, signature, veto, type Decision } from './site';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -258,12 +259,16 @@ function rules() {
 }
 
 // Tabs that show one pane at a time: [data-tabs] holds [data-tab] buttons and [data-pane]s.
+// The pill under the pressed tab slides to the next one.
 function tabs() {
   $$<HTMLElement>('[data-tabs]').forEach((box) => {
     const buttons = $$<HTMLButtonElement>('[data-tab]', box);
+    const seg = $<HTMLElement>('[data-seg]', box);
+    const g = seg && glide(seg, buttons.find((x) => x.getAttribute('aria-pressed') === 'true') ?? null);
     buttons.forEach((b) =>
       b.addEventListener('click', () => {
         buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        g?.rest(b);
         $$<HTMLElement>('[data-pane]', box).forEach((pane) => (pane.hidden = pane.dataset.pane !== b.dataset.tab));
       }),
     );
