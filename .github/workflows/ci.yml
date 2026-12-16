@@ -2,7 +2,9 @@ name: ci
 
 on:
   push:
+    paths-ignore: ["**.md", ".gitignore", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", ".gitignore", "LICENSE"]
 
 jobs:
   test:
