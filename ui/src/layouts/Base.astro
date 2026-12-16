@@ -81,15 +81,14 @@ const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path
     <a class="skip" href="#main">Skip to content</a>
     <span id="new-tab" hidden>Opens in a new tab</span>
     <header class="top" data-top>
+      <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
       <div class="island">
-        <a class="brand top__name" href={path()} aria-current={current === 'home' ? 'page' : undefined}><span class="brand__mark" aria-hidden="true"></span>Veto</a>
         <nav class="top__nav" aria-label="Main" data-glide-nav>
           <span class="glide" aria-hidden="true"></span>
           {nav.map(([label, href]) => <a href={href} aria-current={label === 'Docs' && current === 'docs' ? 'page' : undefined} {...away(href)}>{label}</a>)}
         </nav>
         <div class="top__end">
-          <button type="button" class="theme" data-theme-toggle aria-label="Dark mode" aria-pressed="false"><i aria-hidden="true"></i></button
-          ><a class="button button--small top__cta" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}><span>Set it up</span></a>
+          <a class="button button--small top__cta" href={path('start/')} aria-current={current === 'start' ? 'page' : undefined}><span>Set it up</span></a>
           <details class="top__menu" data-menu>
             <summary><span>Menu</span></summary>
             <nav aria-label="Main, on small screens">
@@ -98,6 +97,7 @@ const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path
           </details>
         </div>
       </div>
+      <button type="button" class="theme" data-theme-toggle aria-label="Dark mode" aria-pressed="false"><i aria-hidden="true"></i></button>
     </header>
     <main id="main" tabindex="-1"><slot /></main>
     <slot name="after" />
