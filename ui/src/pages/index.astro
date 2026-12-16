@@ -45,23 +45,26 @@ const facts = ['Python 3.12+', 'OpenAI, Anthropic, LangChain, MCP', 'Rules in YA
 
 // One way in per kind of agent. Each is the real API; the docs page has the full example.
 const fits = [
-  { id: 'guard', label: 'Any Python tool', code: '@run.guard\ndef issue_refund(order_id: str, amount: float): ...', doc: 'docs/python-sdk/' },
-  { id: 'loop', label: 'OpenAI, Anthropic', code: 'from veto_guard import run_tool_calls\n\nmessages += run_tool_calls(run, tool_calls, tools)', doc: 'docs/integrations/tool-loop/' },
-  { id: 'langchain', label: 'LangChain', code: 'from veto_guard.langchain import protect_tools\n\ntools = protect_tools(run, tools)', doc: 'docs/integrations/langchain/' },
-  { id: 'mcp', label: 'MCP', code: 'veto-mcp-proxy --url http://127.0.0.1:8080 -- <server command>', doc: 'docs/integrations/mcp-proxy/' },
+  { id: 'guard', label: 'Any Python tool', does: 'One line above each tool function.', code: '@run.guard\ndef issue_refund(order_id: str, amount: float): ...', doc: 'docs/python-sdk/' },
+  { id: 'loop', label: 'OpenAI, Anthropic', does: 'Wraps your tool loop. Blocked calls come back as tool results the model can read.', code: 'from veto_guard import run_tool_calls\n\nmessages += run_tool_calls(run, tool_calls, tools)', doc: 'docs/integrations/tool-loop/' },
+  { id: 'langchain', label: 'LangChain', does: 'Wraps your tools. LangGraph’s ToolNode takes them as they are.', code: 'from veto_guard.langchain import protect_tools\n\ntools = protect_tools(run, tools)', doc: 'docs/integrations/langchain/' },
+  { id: 'mcp', label: 'MCP', does: 'A proxy in front of any MCP server. No code changes.', code: 'veto-mcp-proxy --url http://127.0.0.1:8080 -- <server command>', doc: 'docs/integrations/mcp-proxy/' },
 ];
 
-// What an if-statement in the tool gives you, and what Veto adds. Honest on purpose: for one
-// check in one tool, the if is fine.
-const versus: [string, boolean][] = [
-  ['Stop a refund over 500', true],
-  ['Refund only after the order was looked up', false],
-  ['Wait for a person to approve', false],
-  ['Tell the model why, so it does not claim it worked', false],
-  ['One set of rules for every agent and tool', false],
-  ['Test a rule on recorded calls before it goes live', false],
-  ['A log of every decision', false],
+// Veto beside the kinds of tools a team already has. Categories, not products: no claim about
+// any one vendor. A cell is true, false, or a short word where neither is fair.
+const kinds = ['Text filters', 'Keys and scopes', 'Tracing', 'Veto'];
+const versus: [string, (boolean | string)[]][] = [
+  ['Checks the tool call, not the text', [false, true, false, true]],
+  ['Reads the arguments: a refund over 500', [false, false, false, true]],
+  ['Reads the run: refund only after a lookup', [false, false, 'after the fact', true]],
+  ['A person approves before it runs', [false, false, false, true]],
+  ['Same answer every time, no model judging', ['often not', true, false, true]],
+  ['Tells the model why it was stopped', [false, false, false, true]],
+  ['A record of every decision', [false, false, true, true]],
 ];
+const mark = (v: boolean | string) => (v === true ? '✓' : v === false ? '–' : v);
+const said = (v: boolean | string) => (v === true ? 'yes' : v === false ? 'no' : v);
 const r = veto.results;
 const n = (v: number) => v.toLocaleString('en-US');
 ---
@@ -148,7 +151,10 @@ const n = (v: number) => v.toLocaleString('en-US');
       {fits.map((f, i) => (
         <div id={`fit-${f.id}`} class="fits__pane" data-pane={f.id} hidden={i > 0}>
           <pre tabindex="0" aria-label={`${f.label} example`}><Lines text={f.code} /></pre>
-          <a class="inline" href={path(f.doc)}>Full example</a>
+          <div class="fits__side">
+            <p>{f.does}</p>
+            <a class="inline" href={path(f.doc)}>Full example</a>
+          </div>
         </div>
       ))}
     </div>
@@ -171,6 +177,14 @@ const n = (v: number) => v.toLocaleString('en-US');
         </div>
         <button type="button" class="again" data-again hidden>Start a new run</button>
         <noscript><p>The buttons need JavaScript. Beside them is a finished run.</p></noscript>
+        <div class="key">
+          <p class="label">Reading a run</p>
+          <ul>
+            <li data-decision="block"><i aria-hidden="true"></i>Stopped before the line: blocked, the tool never ran</li>
+            <li data-decision="require_approval"><i aria-hidden="true"></i>On the line: waiting for a person</li>
+            <li data-decision="allow"><i aria-hidden="true"></i>Past the line: allowed, the tool ran</li>
+          </ul>
+        </div>
       </div>
       <div class="try__out">
         <div class="answer" data-answer aria-live="polite">
@@ -184,9 +198,9 @@ const n = (v: number) => v.toLocaleString('en-US');
           {example.map((h) => <Row ask={h.call.ask} call={short(h.call)} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
         </ol>
         <template data-row><Row ask="" call="" decision="allow" /></template>
+        <p class="note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
       </div>
     </div>
-    <p class="note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
   </section>
 
   <section id="can" class="can" aria-labelledby="can-title">
@@ -256,17 +270,16 @@ const n = (v: number) => v.toLocaleString('en-US');
 
   <section id="why" class="why" aria-labelledby="why-title">
     <header class="head">
-      <h2 id="why-title">Why not an if in the tool?</h2>
-      <p>For one check in one tool, write the if.</p>
+      <h2 id="why-title">Not a filter, not a log</h2>
+      <p>Filters check what the model says. Tracing shows what it did. Veto decides what it may do.</p>
     </header>
     <table class="vs">
-      <thead><tr><th scope="col"><span class="sr">What you need</span></th><th scope="col">An if in the tool</th><th scope="col">Veto</th></tr></thead>
+      <thead><tr><th scope="col"><span class="sr">What it does</span></th>{kinds.map((k) => <th scope="col">{k}</th>)}</tr></thead>
       <tbody>
-        {versus.map(([need, ifToo]) => (
+        {versus.map(([need, cells]) => (
           <tr>
             <th scope="row">{need}</th>
-            <td data-yes={String(ifToo)}><span aria-hidden="true">{ifToo ? '✓' : '–'}</span><span class="sr">{ifToo ? 'yes' : 'no'}</span></td>
-            <td data-yes="true"><span aria-hidden="true">✓</span><span class="sr">yes</span></td>
+            {cells.map((v) => <td data-yes={String(v)}><span aria-hidden="true">{mark(v)}</span><span class="sr">{said(v)}</span></td>)}
           </tr>
         ))}
       </tbody>

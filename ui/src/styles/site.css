@@ -174,7 +174,8 @@ html:not(.js) .theme { display: none; }
 .panel__sum b { color: var(--ink); font-weight: 650; margin-right: 0.15rem; font-variant-numeric: tabular-nums; }
 
 /* Rows: one call each. Where the call ends up is the answer. */
-.panel--run, .rows--run { --x: 58; --out-w: 10rem; }
+.panel--run { --x: 58; --out-w: 10rem; }
+.rows--run { --x: 44; --out-w: 10rem; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) var(--out-w); align-items: center; min-height: 3.25rem; border-top: 1px solid var(--hair); }
 .row__track { position: relative; align-self: stretch; min-height: 3.25rem; overflow: clip; background: linear-gradient(90deg, transparent calc(var(--x) * 1%), var(--panel) calc(var(--x) * 1%)); }
 .row__line { position: absolute; z-index: 2; top: 0; bottom: 0; left: calc(var(--x) * 1%); width: var(--line-w); translate: -50% 0; background: var(--line); }
@@ -247,7 +248,7 @@ html:not(.js) .theme { display: none; }
 /* Try it */
 .try, .can, .proof { padding: var(--space) var(--edge) 0; }
 .try__app { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.try__calls { padding: 1.5rem; border-right: 1px solid var(--hair); }
+.try__calls { display: flex; flex-direction: column; padding: 1.5rem; border-right: 1px solid var(--hair); }
 .try__calls .label, .try__out .label { margin-bottom: 0.75rem; }
 .calls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 .call { position: relative; display: grid; gap: 0.3rem; min-height: 4.25rem; padding: 0.75rem 0.9rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair); overflow: clip; transition: box-shadow 0.25s, background 0.25s; }
@@ -269,17 +270,17 @@ html:not(.js) .theme { display: none; }
 .answer__word[data-decision='block'] { color: var(--line-ink); }
 .answer__why { max-width: 36rem; color: var(--ink-2); }
 .answer__call { font-size: 0.75rem; color: var(--soft); overflow-wrap: anywhere; }
-.rows--run { min-height: calc(3.25rem * 4); box-shadow: 0 0 0 1px var(--hair); }
+.rows--run { min-height: calc(3.25rem * 3); box-shadow: 0 0 0 1px var(--hair); }
 .rows--run .row:first-child { border-top: 0; }
 .try .note { margin-top: 1rem; }
 
 /* What it can do: a bento of short claims, each with the product showing it. */
 .bento { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
-.card { display: flex; flex-direction: column; gap: 0.5rem; min-height: 17rem; padding: 1.5rem; background: var(--panel); }
+.card { display: flex; flex-direction: column; gap: 0.5rem; padding: 1.5rem; background: var(--panel); }
 .card--wide { grid-column: span 2; }
 .bento > .card:last-child { grid-column: span 2; }
 .card p { color: var(--soft); }
-.mini { margin-top: auto; padding-top: 1.25rem; font-size: 0.8125rem; }
+.mini { margin-top: auto; padding-top: 1rem; font-size: 0.8125rem; }
 .mini code { font-size: 0.75rem; }
 .mini--run { display: grid; gap: 0.4rem; }
 .mini--run li, .mini--wait { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.55rem 0.75rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -518,25 +519,41 @@ html:not(.js) .theme { display: none; }
 .parts__out [data-decision='block'] b { color: var(--line-ink); }
 
 /* Fits the loop you have: one snippet at a time. */
-.fits__app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); }
-.fits__tabs { display: grid; align-content: start; border-right: 1px solid var(--hair); }
-.fits__tabs button { padding: 1rem 1.25rem; font-size: 0.9375rem; color: var(--soft); border-bottom: 1px solid var(--hair); }
-.fits__tabs button[aria-pressed='true'] { color: var(--ink); box-shadow: inset var(--line-w) 0 0 var(--line); }
+.fits__tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--hair); }
+.fits__tabs button { padding: 1rem 1.25rem; font-size: 0.9375rem; color: var(--soft); text-align: center; }
+.fits__tabs button + button { border-left: 1px solid var(--hair); }
+.fits__tabs button[aria-pressed='true'] { color: var(--ink); box-shadow: inset 0 calc(-1 * var(--line-w)) 0 var(--line); }
 .fits__tabs button:hover { color: var(--ink); }
-.fits__pane { display: grid; align-content: start; gap: 1rem; padding: 1.5rem; }
+.fits__pane { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 1.5rem 2.5rem; padding: 1.5rem; }
+.fits__pane[hidden] { display: none; }
+.fits__side { display: grid; gap: 0.75rem; }
+.fits__side p { color: var(--ink-2); }
 .fits__pane pre { padding: 1.25rem; background: var(--night); color: var(--night-text); font-size: 0.8125rem; overflow-x: auto; }
 .fits__pane .inline { justify-self: start; font-size: 0.875rem; }
+
+/* The key beside the demo: how to read where a call ends up. */
+.key { display: grid; gap: 0.75rem; margin-top: auto; padding-top: 1.5rem; }
+.key ul { display: grid; gap: 0.6rem; }
+.key li { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; color: var(--ink-2); }
+.key i { flex: none; position: relative; width: 2.5rem; height: 1rem; }
+.key i::before { content: ''; position: absolute; left: 50%; top: -0.1rem; bottom: -0.1rem; width: var(--line-w); background: var(--line); }
+.key i::after { content: ''; position: absolute; top: 0.2rem; width: 0.8rem; height: 0.6rem; background: var(--ink); }
+.key [data-decision='block'] i::after { left: calc(50% - 0.85rem); }
+.key [data-decision='require_approval'] i::after { left: calc(50% - 0.25rem); background: var(--soft); }
+.key [data-decision='allow'] i::after { left: calc(50% + 0.4rem); background: var(--bg); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* Why not an if: a plain table, ticks only. */
 .vs { width: 100%; border-collapse: collapse; }
 .vs th, .vs td { padding: 0.85rem 1rem; border-bottom: 1px solid var(--hair); text-align: left; }
 .vs thead th { font-size: 0.875rem; font-weight: 560; color: var(--soft); }
 .vs tbody th { font-weight: 420; }
-.vs td, .vs thead th + th { width: 10rem; text-align: center; }
+.vs td, .vs thead th + th { width: 9rem; text-align: center; }
 .vs td[data-yes='true'] { font-weight: 640; }
 .vs td[data-yes='false'] { color: var(--soft); }
 .vs td:last-child { background: var(--panel); }
-.vs td:last-child span[aria-hidden] { color: var(--line-ink); }
+.vs td:last-child span[aria-hidden] { color: var(--line-ink); font-weight: 640; }
+.vs td[data-yes='true'] span[aria-hidden] { font-size: 1.05rem; }
+.vs thead th:last-child { color: var(--ink); background: var(--panel); }
 
 /* The approval card in miniature: the call, the reason, the two buttons. */
 .mini--ask { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -550,9 +567,11 @@ html:not(.js) .theme { display: none; }
   .parts__ask { grid-auto-flow: column; justify-content: start; align-items: center; padding-left: 1.35rem; }
   .parts__ask svg { transform: rotate(90deg); width: 28px; }
   .parts__out, .start .parts__out { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; }
-  .fits__app { grid-template-columns: minmax(0, 1fr); }
-  .fits__tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-right: 0; }
-  .fits__tabs button { border-right: 1px solid var(--hair); }
+  .fits__tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fits__tabs button:nth-child(3) { border-left: 0; }
+  .fits__tabs button:nth-child(n + 3) { border-top: 1px solid var(--hair); }
+  .fits__pane { grid-template-columns: minmax(0, 1fr); }
+  .try__calls .key { margin-top: 1.5rem; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats li:nth-child(3) { padding-left: 0; border-left: 0; }
 }
@@ -560,6 +579,7 @@ html:not(.js) .theme { display: none; }
   .parts__out, .start .parts__out { grid-template-columns: minmax(0, 1fr); }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .stats li:nth-child(3) { border-top: 1px solid var(--hair); }
-  .vs th, .vs td { padding: 0.7rem 0.5rem; font-size: 0.875rem; }
-  .vs td, .vs thead th + th { width: 4.5rem; }
+  .vs th, .vs td { padding: 0.6rem 0.3rem; font-size: 0.75rem; }
+  .vs tbody th { font-size: 0.8125rem; }
+  .vs td, .vs thead th + th { width: 3.4rem; }
 }
