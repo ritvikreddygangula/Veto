@@ -1,44 +1,50 @@
 {
   "steps": [
     {
-      "id": "install",
-      "title": "Install it",
-      "text": "You need Python 3.12 or newer. The server and the Python package are separate: your agent only needs veto-guard.",
-      "blocks": [
-        {
-          "label": "Terminal",
-          "run": "bash",
-          "code": "pip install veto-server veto-guard"
-        }
-      ]
-    },
-    {
       "id": "server",
-      "title": "Start the server",
-      "text": "veto init writes the six starter rules to ./policies and a random admin token to ./.env. veto serve starts Veto on 127.0.0.1:8080 with them.",
+      "title": "Start Veto",
+      "text": "In any folder, with Python 3.12 or newer. veto init writes six starter rules to ./policies and an admin token to ./.env. veto serve starts Veto on 127.0.0.1:8080.",
       "blocks": [
         {
-          "label": "Terminal",
+          "label": "Terminal 1, any folder",
+          "run": "bash",
+          "code": "pip install veto-server"
+        },
+        {
+          "label": "Terminal 1",
           "run": "bash",
           "code": "veto init"
         },
         {
-          "label": "Terminal",
+          "label": "Terminal 1",
           "run": "background",
           "code": "veto serve"
         }
       ],
-      "after": "Leave it running and open a second terminal for the next steps."
+      "after": "Leave it running. Another port? veto serve --addr 127.0.0.1:9000, then use that address everywhere below."
+    },
+    {
+      "id": "install",
+      "title": "Add it to your agent",
+      "text": "In your agent's project, in the environment the agent runs in. With uv: uv add veto-guard. Your project's requires-python must allow 3.12.",
+      "blocks": [
+        {
+          "label": "Terminal 2, your agent's project",
+          "run": "bash",
+          "code": "pip install veto-guard"
+        }
+      ],
+      "after": "You install veto-guard and import veto_guard. The command is veto."
     },
     {
       "id": "guard",
-      "title": "Guard a tool",
-      "text": "Put one line above the function. Veto checks each call before the function runs, and records how it went. A refund of 900 with no order lookup is stopped.",
+      "title": "Guard every tool",
+      "text": "Put @run.guard on every tool the agent can call, read-only ones too. Rules can only see calls that went through Veto: an unguarded lookup_order looks like no lookup at all.",
       "blocks": [
         {
           "label": "Python",
           "run": "python",
-          "code": "from veto_guard import Veto, VetoBlocked\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()\n\n\n@run.guard\ndef issue_refund(order_id: str, amount: float) -> dict:\n    return {\"refunded\": amount}\n\n\ntry:\n    issue_refund(\"A-1001\", 900.0)\nexcept VetoBlocked as blocked:\n    print(blocked.for_model())  # what to hand back to the model"
+          "code": "from veto_guard import Veto, VetoBlocked\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()\n\n\n@run.guard\ndef lookup_order(order_id: str) -> dict:\n    return {\"order_id\": order_id, \"total\": 40.0}\n\n\n@run.guard\ndef issue_refund(order_id: str, amount: float) -> dict:\n    return {\"refunded\": amount}\n\n\n@run.guard\ndef send_email(to: str, subject: str, body: str) -> None: ...\n\n\ntry:\n    issue_refund(\"A-1001\", 900.0)\nexcept VetoBlocked as blocked:\n    print(blocked.for_model())  # hand this back to the model, not str(blocked)"
         },
         {
           "label": "What it prints",
@@ -49,16 +55,35 @@
       "after": "Start one run per conversation or task. Rules that look back only see calls from the same run."
     },
     {
-      "id": "dashboard",
-      "title": "Look at what happened",
-      "text": "Open http://127.0.0.1:8080/ui and sign in with your name and the admin token from .env. Calls lists every check, and Held shows calls waiting for a person.",
+      "id": "loop",
+      "title": "Already have a tool loop?",
+      "text": "For OpenAI or Anthropic, skip the decorators: hand the model's tool calls to run_tool_calls. A blocked or held call comes back as the tool result, in words the model can pass on.",
       "blocks": [
         {
-          "label": "Terminal",
+          "label": "Python",
+          "run": "python",
+          "code": "from veto_guard import Veto, run_tool_calls\n\nrun = Veto(\"http://127.0.0.1:8080\", agent_id=\"my-agent\").start_run()  # one per conversation\n\n\ndef issue_refund(order_id: str, amount: float) -> dict:\n    return {\"refunded\": amount}\n\n\ntools = {\"issue_refund\": issue_refund}\n\n# In your loop this is response.choices[0].message.tool_calls (OpenAI)\n# or response.content (Anthropic). Here, the model asks for a refund of 900:\ntool_calls = [\n    {\n        \"id\": \"call_1\",\n        \"type\": \"function\",\n        \"function\": {\"name\": \"issue_refund\", \"arguments\": '{\"order_id\": \"A-1001\", \"amount\": 900}'},\n    }\n]\n\n# Guards and runs each call. A call that needs a person waits up to 120 s for one.\nmessages = run_tool_calls(run, tool_calls, tools, wait_for_approval=120)\nprint(messages[0][\"content\"])  # append messages to the conversation, then call the model again"
+        },
+        {
+          "label": "What it prints",
+          "run": "expect",
+          "code": "Veto blocked the issue_refund call, so it did not run. Reason: issue_refund called without a successful lookup_order for the same order_id in this run. Refund amount is missing or above the 500.0 cap. Refund above 100.0 requires approval. Next step: call lookup_order. Look up this order first, then try the refund again. Do not say it happened. Take the next step, then try again. If you cannot, tell the user this action was blocked and why."
+        }
+      ],
+      "after": "LangChain, CrewAI and MCP have their own pages in the docs."
+    },
+    {
+      "id": "dashboard",
+      "title": "Check it's working",
+      "text": "Open http://127.0.0.1:8080/ui and sign in with your name and the admin token. Calls lists every call Veto saw: a tool that never shows up there is not guarded. Held is where a person approves or denies.",
+      "blocks": [
+        {
+          "label": "Terminal 1",
           "run": "bash",
           "code": "grep VETO_ADMIN_TOKEN .env"
         }
-      ]
+      ],
+      "after": "The approvals command finds the token in .env, so run it from the folder where you ran veto init. For another address, set VETO_URL."
     },
     {
       "id": "rule",
