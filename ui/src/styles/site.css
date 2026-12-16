@@ -150,7 +150,7 @@ html:not(.js) .theme { display: none; }
 .button--small { min-height: 2.5rem; padding: 0 1rem; font-size: 0.875rem; }
 .top__cta[aria-current='page'] { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink), inset calc(var(--line-w) + 1px) 0 0 0 var(--line); }
 .top__cta[aria-current='page']::before { background: var(--panel); }
-.copy { display: inline-flex; align-items: stretch; min-height: 2.75rem; background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair); }
+.copy { display: inline-flex; align-items: stretch; max-width: 100%; min-height: 2.75rem; background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair); }
 .copy code { display: flex; align-items: center; padding: 0 0.9rem; font-size: 0.8125rem; white-space: nowrap; }
 .copy code::before { content: '$'; margin-right: 0.6rem; color: var(--soft); }
 [data-copy] { min-height: 2.5rem; padding: 0 0.9rem; font-size: 0.8125rem; font-weight: 600; border-left: 1px solid var(--hair); transition: background 0.2s, color 0.2s; }
@@ -317,7 +317,7 @@ html:not(.js) .theme { display: none; }
 .bar__fill { display: block; height: 12px; margin-top: 1rem; background: var(--panel); position: relative; }
 .bar__fill::after { content: ''; position: absolute; inset: 0; background: var(--line); scale: var(--v) 1; transform-origin: left; }
 .bar--now .bar__fill::after { background: var(--ink); }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2.5rem; border-top: 1px solid var(--hair); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 2.5rem; border-top: 1px solid var(--hair); }
 .stats li { display: grid; gap: 0.25rem; padding: 1.5rem 1.5rem 0 0; }
 .stats li + li { padding-left: 1.5rem; border-left: 1px solid var(--hair); }
 .stats b { font-family: var(--serif); font-weight: 400; font-size: clamp(1.75rem, 1.4rem + 1vw, 2.5rem); line-height: 1; letter-spacing: -0.02em; }
@@ -406,7 +406,7 @@ html:not(.js) .theme { display: none; }
   .row__out small { padding-left: 0; }
   .panel__heads { margin-right: 0; }
   .panel__sum { gap: 1rem; }
-  .copy code { padding: 0 0.7rem; }
+  .copy code { padding: 0.5rem 0.7rem; white-space: normal; overflow-wrap: anywhere; }
   .bento { grid-template-columns: minmax(0, 1fr); }
   .card--wide, .bento > .card:last-child { grid-column: auto; }
   .card { min-height: 0; }
@@ -496,4 +496,70 @@ html:not(.js) .theme { display: none; }
   .numbers tr { display: block; padding: 0.6rem 0; border-bottom: 1px solid var(--hair); }
   .numbers th, .numbers td { display: grid; grid-template-columns: 9rem 1fr; gap: 0.75rem; border: 0; padding: 0.15rem 0; }
   .numbers th::before, .numbers td::before { content: attr(data-label); color: var(--soft); }
+}
+
+/* Two pieces: the agent asks, the server is the line, three answers come out. */
+.pieces, .fits, .why { margin: var(--space) var(--edge) 0; }
+.parts { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 0 1rem; }
+.start .parts { margin-top: 2rem; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.start .parts__out { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 1rem; }
+.parts__box { display: grid; gap: 0.5rem; padding: 1.25rem 1.35rem; background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair); }
+.parts__box--line { background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair), inset var(--line-w) 0 0 var(--line); }
+.parts__name { font-family: var(--serif); font-size: 1.375rem; line-height: 1.1; }
+.parts__box code { font-size: 0.75rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.parts__does { font-size: 0.875rem; color: var(--soft); }
+.parts__ask { display: grid; justify-items: center; gap: 0.35rem; font-family: var(--mono); font-stretch: 75%; font-size: 0.6875rem; color: var(--soft); white-space: nowrap; }
+.parts__ask svg { color: var(--ink); }
+.parts__out { display: grid; gap: 0.5rem; }
+.parts__out li { display: grid; gap: 0.1rem; padding: 0.6rem 0.85rem; box-shadow: inset 0 0 0 1px var(--hair); }
+.parts__out b { font-size: 0.875rem; font-weight: 640; }
+.parts__out span { font-size: 0.8125rem; color: var(--soft); }
+.parts__out [data-decision='require_approval'] { background: var(--panel); }
+.parts__out [data-decision='block'] b { color: var(--line-ink); }
+
+/* Fits the loop you have: one snippet at a time. */
+.fits__app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); }
+.fits__tabs { display: grid; align-content: start; border-right: 1px solid var(--hair); }
+.fits__tabs button { padding: 1rem 1.25rem; font-size: 0.9375rem; color: var(--soft); border-bottom: 1px solid var(--hair); }
+.fits__tabs button[aria-pressed='true'] { color: var(--ink); box-shadow: inset var(--line-w) 0 0 var(--line); }
+.fits__tabs button:hover { color: var(--ink); }
+.fits__pane { display: grid; align-content: start; gap: 1rem; padding: 1.5rem; }
+.fits__pane pre { padding: 1.25rem; background: var(--night); color: var(--night-text); font-size: 0.8125rem; overflow-x: auto; }
+.fits__pane .inline { justify-self: start; font-size: 0.875rem; }
+
+/* Why not an if: a plain table, ticks only. */
+.vs { width: 100%; border-collapse: collapse; }
+.vs th, .vs td { padding: 0.85rem 1rem; border-bottom: 1px solid var(--hair); text-align: left; }
+.vs thead th { font-size: 0.875rem; font-weight: 560; color: var(--soft); }
+.vs tbody th { font-weight: 420; }
+.vs td, .vs thead th + th { width: 10rem; text-align: center; }
+.vs td[data-yes='true'] { font-weight: 640; }
+.vs td[data-yes='false'] { color: var(--soft); }
+.vs td:last-child { background: var(--panel); }
+.vs td:last-child span[aria-hidden] { color: var(--line-ink); }
+
+/* The approval card in miniature: the call, the reason, the two buttons. */
+.mini--ask { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair); }
+.mini--ask span { color: var(--soft); font-size: 0.75rem; }
+.mini--ask p { display: flex; gap: 0.5rem; }
+.mini--ask b { padding: 0.3rem 0.7rem; box-shadow: inset 0 0 0 1px var(--hair); }
+.mini--ask b:first-child { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+
+@media (max-width: 900px) {
+  .parts, .start .parts { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+  .parts__ask { grid-auto-flow: column; justify-content: start; align-items: center; padding-left: 1.35rem; }
+  .parts__ask svg { transform: rotate(90deg); width: 28px; }
+  .parts__out, .start .parts__out { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 0; }
+  .fits__app { grid-template-columns: minmax(0, 1fr); }
+  .fits__tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-right: 0; }
+  .fits__tabs button { border-right: 1px solid var(--hair); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats li:nth-child(3) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 600px) {
+  .parts__out, .start .parts__out { grid-template-columns: minmax(0, 1fr); }
+  .stats { grid-template-columns: minmax(0, 1fr); }
+  .stats li:nth-child(3) { border-top: 1px solid var(--hair); }
+  .vs th, .vs td { padding: 0.7rem 0.5rem; font-size: 0.875rem; }
+  .vs td, .vs thead th + th { width: 4.5rem; }
 }

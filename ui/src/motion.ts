@@ -257,6 +257,19 @@ function rules() {
   );
 }
 
+// Tabs that show one pane at a time: [data-tabs] holds [data-tab] buttons and [data-pane]s.
+function tabs() {
+  $$<HTMLElement>('[data-tabs]').forEach((box) => {
+    const buttons = $$<HTMLButtonElement>('[data-tab]', box);
+    buttons.forEach((b) =>
+      b.addEventListener('click', () => {
+        buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        $$<HTMLElement>('[data-pane]', box).forEach((pane) => (pane.hidden = pane.dataset.pane !== b.dataset.tab));
+      }),
+    );
+  });
+}
+
 function copying() {
   if (!navigator.clipboard) return;
   $$<HTMLButtonElement>('[data-copy]').forEach((b) => {
@@ -285,4 +298,5 @@ reveal();
 proof();
 steps();
 rules();
+tabs();
 copying();

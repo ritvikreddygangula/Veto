@@ -3,6 +3,7 @@ import starter from '../../../policies/starter.yaml?raw';
 import Copy from '../components/Copy.astro';
 import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
+import Parts from '../components/Parts.astro';
 import Row from '../components/Row.astro';
 import Base from '../layouts/Base.astro';
 import { answerWord, external, links, path, play, reasonFor, short, signature, veto } from '../site';
@@ -40,7 +41,27 @@ const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.inde
 const guard = '@run.guard\ndef issue_refund(order_id: str, amount: float): ...';
 const capMessage = veto.policies.find((p) => p.id === 'refund-amount-cap')!.message;
 
-const facts = ['Python package on PyPI', 'Guards MCP tools', 'Rules in YAML', 'Runs in memory or Postgres', 'Fails closed', 'No AI model decides', 'MIT license'];
+const facts = ['Python 3.12+', 'OpenAI, Anthropic, LangChain, MCP', 'Rules in YAML', 'No AI model decides', 'Fails closed', 'Memory or Postgres', 'MIT license'];
+
+// One way in per kind of agent. Each is the real API; the docs page has the full example.
+const fits = [
+  { id: 'guard', label: 'Any Python tool', code: '@run.guard\ndef issue_refund(order_id: str, amount: float): ...', doc: 'docs/python-sdk/' },
+  { id: 'loop', label: 'OpenAI, Anthropic', code: 'from veto_guard import run_tool_calls\n\nmessages += run_tool_calls(run, tool_calls, tools)', doc: 'docs/integrations/tool-loop/' },
+  { id: 'langchain', label: 'LangChain', code: 'from veto_guard.langchain import protect_tools\n\ntools = protect_tools(run, tools)', doc: 'docs/integrations/langchain/' },
+  { id: 'mcp', label: 'MCP', code: 'veto-mcp-proxy --url http://127.0.0.1:8080 -- <server command>', doc: 'docs/integrations/mcp-proxy/' },
+];
+
+// What an if-statement in the tool gives you, and what Veto adds. Honest on purpose: for one
+// check in one tool, the if is fine.
+const versus: [string, boolean][] = [
+  ['Stop a refund over 500', true],
+  ['Refund only after the order was looked up', false],
+  ['Wait for a person to approve', false],
+  ['Tell the model why, so it does not claim it worked', false],
+  ['One set of rules for every agent and tool', false],
+  ['Test a rule on recorded calls before it goes live', false],
+  ['A log of every decision', false],
+];
 const r = veto.results;
 const n = (v: number) => v.toLocaleString('en-US');
 ---
@@ -51,14 +72,14 @@ const n = (v: number) => v.toLocaleString('en-US');
 >
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero__text">
-      <p class="tag"><span class="tag__dot" aria-hidden="true"></span>Open source, for Python agents</p>
+      <p class="tag"><span class="tag__dot" aria-hidden="true"></span>Open source, for Python 3.12+ agents</p>
       <h1 id="hero-title" data-split>Say no before the tool runs.</h1>
       <p class="lede">Veto checks each tool call your AI agent makes, before it runs. Allow, ask a person, or block.</p>
       <div class="hero__do">
         <a class="button" href={path('start/')}><span>Set it up</span></a>
         <a class="button button--quiet" href="#try"><span>Try the demo</span></a>
       </div>
-      <Copy text="pip install veto-guard" />
+      <Copy text="pip install veto-server veto-guard" />
     </div>
     <figure class="panel panel--run" data-hero aria-label="Five calls an agent made, and Veto’s answers">
       <figcaption class="panel__bar">
@@ -103,6 +124,33 @@ const n = (v: number) => v.toLocaleString('en-US');
         <div class="how__rulepos"><p class="how__rule" data-how-rule>{how[2].rule}</p></div>
         <div class="how__answerpos"><p class="how__answer" data-how-answer data-decision={how[2].decision}><b>{answerWord[how[2].decision]}</b> <span>{how[2].reason}</span></p></div>
       </div>
+    </div>
+  </section>
+
+
+  <section id="parts" class="pieces" aria-labelledby="parts-title">
+    <header class="head">
+      <h2 id="parts-title">Two pieces</h2>
+      <p>A small library in your agent asks a server you run.</p>
+    </header>
+    <Parts />
+  </section>
+
+  <section id="fits" class="fits" aria-labelledby="fits-title">
+    <header class="head">
+      <h2 id="fits-title">Fits the loop you have</h2>
+      <p>Pick how your agent calls tools.</p>
+    </header>
+    <div class="fits__app panel" data-tabs>
+      <div class="fits__tabs" role="group" aria-label="How your agent calls tools">
+        {fits.map((f, i) => <button type="button" data-tab={f.id} aria-controls={`fit-${f.id}`} aria-pressed={i === 0 ? 'true' : 'false'}>{f.label}</button>)}
+      </div>
+      {fits.map((f, i) => (
+        <div id={`fit-${f.id}`} class="fits__pane" data-pane={f.id} hidden={i > 0}>
+          <pre tabindex="0" aria-label={`${f.label} example`}><Lines text={f.code} /></pre>
+          <a class="inline" href={path(f.doc)}>Full example</a>
+        </div>
+      ))}
     </div>
   </section>
 
@@ -155,8 +203,12 @@ const n = (v: number) => v.toLocaleString('en-US');
       </li>
       <li class="card" data-reveal>
         <h3>Asks a person</h3>
-        <p>Some calls wait for a human.</p>
-        <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 250)</code><b>Needs a person</b></p>
+        <p>Held calls wait in a dashboard.</p>
+        <div class="mini mini--ask" aria-hidden="true">
+          <code>issue_refund("A-1001", 250)</code>
+          <span>Refund above 100.0 requires approval.</span>
+          <p><b>Approve</b><b>Deny</b></p>
+        </div>
       </li>
       <li class="card" data-reveal>
         <h3>Says why</h3>
@@ -174,9 +226,9 @@ const n = (v: number) => v.toLocaleString('en-US');
         <p class="mini mini--wait" aria-hidden="true"><code>Veto can’t be reached</code><b>Not run</b></p>
       </li>
       <li class="card" data-reveal>
-        <h3>Guards MCP tools</h3>
-        <p>Sits in front of MCP servers too.</p>
-        <code class="mini mini--code" aria-hidden="true">"veto-shop": mcp_demo/server.py</code>
+        <h3>Watch first</h3>
+        <p>Observe mode logs what it would stop, and stops nothing.</p>
+        <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 900)</code><b>Would have been blocked</b></p>
       </li>
     </ul>
   </section>
@@ -201,6 +253,26 @@ const n = (v: number) => v.toLocaleString('en-US');
     </div>
   </section>
 
+
+  <section id="why" class="why" aria-labelledby="why-title">
+    <header class="head">
+      <h2 id="why-title">Why not an if in the tool?</h2>
+      <p>For one check in one tool, write the if.</p>
+    </header>
+    <table class="vs">
+      <thead><tr><th scope="col"><span class="sr">What you need</span></th><th scope="col">An if in the tool</th><th scope="col">Veto</th></tr></thead>
+      <tbody>
+        {versus.map(([need, ifToo]) => (
+          <tr>
+            <th scope="row">{need}</th>
+            <td data-yes={String(ifToo)}><span aria-hidden="true">{ifToo ? '✓' : '–'}</span><span class="sr">{ifToo ? 'yes' : 'no'}</span></td>
+            <td data-yes="true"><span aria-hidden="true">✓</span><span class="sr">yes</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
   <section id="proof" class="proof" aria-labelledby="proof-title">
     <header class="head">
       <h2 id="proof-title">We tried to get past it</h2>
@@ -208,7 +280,7 @@ const n = (v: number) => v.toLocaleString('en-US');
     <div class="proof__card panel">
       <div class="bars">
         <div class="bar" data-bar style={`--v:${r.before.missed / r.before.missed}`}>
-          <p><b>{r.before.missed}</b> unsafe calls got past on the first test run</p>
+          <p><b>{r.before.missed}</b> unsafe calls got past on the first test run, of {r.before.calls}</p>
           <span class="bar__fill"></span>
         </div>
         <div class="bar bar--now" data-bar style={`--v:${r.mismatches / r.before.missed}`}>
@@ -217,11 +289,12 @@ const n = (v: number) => v.toLocaleString('en-US');
         </div>
       </div>
       <ul class="stats">
-        <li><b>{n(r.load_rps)}</b><span>requests a second</span></li>
-        <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks</span></li>
+        <li><b>14 µs</b><span>to evaluate the rules, engine only</span></li>
+        <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks through the server</span></li>
+        <li><b>{n(r.load_rps)}</b><span>requests a second, one process</span></li>
         <li><b>{r.calls}</b><span>test calls, run on every push</span></li>
       </ul>
-      <p class="note">One laptop server, runs in memory. We wrote the test calls ourselves. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
+      <p class="note">One laptop, memory store. We wrote the test calls ourselves, and added three since the first run. Early software: version 0.1, one process, no login. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
     </div>
   </section>
 
