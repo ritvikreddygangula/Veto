@@ -1,6 +1,6 @@
 # Veto
 
-Veto checks an AI agent's tool calls before they run, against rules you write in [CEL](https://cel.dev). Each call gets `allow`, `block` or `require_approval`, with the rule that decided it. No LLM is involved, so the same call always gets the same answer.
+Veto checks an AI agent's tool calls before they run, against rules you write in [CEL](https://cel.dev). Each call gets `allow`, `block` or `require_approval`, with the rule that decided it. No LLM is involved, so the same call always gets the same answer. Over time it asks you less: it learns from your approvals and proposes rule changes, tested before they apply.
 
 Demo: **https://veto.ritvikreddy.dev**
 
@@ -29,6 +29,21 @@ uvx --from veto-server veto serve     # Veto on 127.0.0.1:8080
 ## Observe first
 
 Not ready to block anything? Start the server with `VETO_MODE=observe`. Every call runs, Veto records what the rules would have decided, and nothing is blocked or held. Switch to the default `VETO_MODE=enforce` when the log looks right. [More](https://veto.ritvikreddy.dev/docs/observe-mode/).
+
+## Fewer asks over time
+
+Veto learns from your approvals. When you keep approving the same kind of held call, for example damaged-item refunds up to 250, Veto proposes a change to the rule so those calls go through without asking you again. Calls outside what you approved still come to you.
+
+```bash
+veto auto set issue_refund --mode suggest     # every tool starts in manual
+veto approvals approve CALL --scope category --max amount=250 --equals category=damaged
+# after three approvals that agree
+veto suggestions generate --traces mine.jsonl
+veto suggestions shadow SUGGESTION_ID         # run it next to the live rules
+veto suggestions accept SUGGESTION_ID         # only after 20 live checks agree
+```
+
+No model writes the rule. It is built from the limits your reviewers set, then tested before it changes anything: it must change only one rule, keep every past call outside that scope decided the same way, and pass a shadow run on live calls. You accept it, and `veto policies rollback` undoes it. In `bounded` mode a tested suggestion can turn itself on inside limits you set, and turns itself off if the tool starts to misbehave. [More](https://veto.ritvikreddy.dev/docs/suggestions/).
 
 ## Docs
 
