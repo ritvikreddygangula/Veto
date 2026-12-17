@@ -8,10 +8,10 @@ A rule with `effect: require_approval` holds the call until a person decides. St
 
 ```bash
 export VETO_ADMIN_TOKEN=pick-a-long-random-string
-uv run veto serve &
-uv run veto approvals list
-uv run veto approvals approve call_01J... --scope this_call --reviewer dana --reason "damaged item"
-uv run veto approvals deny call_01J... --scope this_call --reason "not damaged"
+veto serve &
+veto approvals list
+veto approvals approve call_01J... --scope this_call --reviewer dana --reason "damaged item"
+veto approvals deny call_01J... --scope this_call --reason "not damaged"
 ```
 
 Every decision says what it means with `--scope`, and a bare yes or no is refused:
@@ -23,8 +23,8 @@ Every decision says what it means with `--scope`, and a bare yes or no is refuse
 | `suggest` | Feedback for a later rule proposal. Changes no rule. |
 
 ```bash
-uv run veto approvals approve call_01J... --scope category --max amount=500 --agent support-bot
-uv run veto feedback list
+veto approvals approve call_01J... --scope category --max amount=500 --agent support-bot
+veto feedback list
 ```
 
 ```

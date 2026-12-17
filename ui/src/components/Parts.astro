@@ -1,0 +1,23 @@
+---
+// The two packages and where each lives. veto-guard sits in the agent and asks; veto-server
+// is the line that answers. A person answers the calls that wait. Read left to right.
+---
+<figure class="parts" aria-labelledby="parts-cap">
+  <figcaption id="parts-cap" class="sr">Your agent, with veto-guard, asks the Veto server before every tool call. The server checks your rules and answers: allowed, the tool runs; needs a person, it waits for the dashboard; blocked, it never runs.</figcaption>
+  <div class="parts__box" aria-hidden="true">
+    <p class="parts__name">Your agent</p>
+    <code>pip install veto-guard</code>
+    <p class="parts__does">@run.guard on each tool</p>
+  </div>
+  <p class="parts__ask" aria-hidden="true"><span>asks first</span><svg viewBox="0 0 56 10" width="56" height="10"><path d="M0 5h54M49 1l5 4-5 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></p>
+  <div class="parts__box parts__box--line" aria-hidden="true">
+    <p class="parts__name">Veto server</p>
+    <code>pip install veto-server</code>
+    <p class="parts__does">your rules, a log, the dashboard</p>
+  </div>
+  <ul class="parts__out" aria-hidden="true">
+    <li data-decision="allow"><b>Allowed</b><span>the tool runs</span></li>
+    <li data-decision="require_approval"><b>Needs a person</b><span>waits for /ui</span></li>
+    <li data-decision="block"><b>Blocked</b><span>never runs</span></li>
+  </ul>
+</figure>

@@ -3,6 +3,7 @@ import starter from '../../../policies/starter.yaml?raw';
 import Copy from '../components/Copy.astro';
 import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
+import Parts from '../components/Parts.astro';
 import Row from '../components/Row.astro';
 import Base from '../layouts/Base.astro';
 import { answerWord, external, links, path, play, reasonFor, short, signature, veto } from '../site';
@@ -40,7 +41,41 @@ const rules = [...veto.policies].sort((a, b) => order.indexOf(a.id) - order.inde
 const guard = '@run.guard\ndef issue_refund(order_id: str, amount: float): ...';
 const capMessage = veto.policies.find((p) => p.id === 'refund-amount-cap')!.message;
 
-const facts = ['Python package on PyPI', 'Guards MCP tools', 'Rules in YAML', 'Runs in memory or Postgres', 'Fails closed', 'No AI model decides', 'MIT license'];
+const facts = ['Python 3.12+', 'OpenAI, Anthropic, LangChain, MCP', 'Rules in YAML', 'No AI model decides', 'Fails closed', 'Memory or Postgres', 'MIT license'];
+
+// One way in per kind of agent. Each is the real API; the docs page has the full example.
+const fits = [
+  { id: 'guard', label: 'Any Python tool', does: 'One line above each tool function.', code: '@run.guard\ndef issue_refund(order_id: str, amount: float): ...', doc: 'docs/python-sdk/' },
+  { id: 'loop', label: 'OpenAI, Anthropic', does: 'Wraps your tool loop. Blocked calls come back as tool results the model can read.', code: 'from veto_guard import run_tool_calls\n\nmessages += run_tool_calls(run, tool_calls, tools)', doc: 'docs/integrations/tool-loop/' },
+  { id: 'langchain', label: 'LangChain', does: 'Wraps your tools. LangGraph’s ToolNode takes them as they are.', code: 'from veto_guard.langchain import protect_tools\n\ntools = protect_tools(run, tools)', doc: 'docs/integrations/langchain/' },
+  { id: 'mcp', label: 'MCP', does: 'A proxy in front of any MCP server. No code changes.', code: 'veto-mcp-proxy --url http://127.0.0.1:8080 -- <server command>', doc: 'docs/integrations/mcp-proxy/' },
+];
+
+// Veto beside the kinds of tools a team already has. Categories, not products: no claim about
+// any one vendor. A cell is true, false, or a short word where neither is fair.
+const kinds = ['Text filters', 'Keys and scopes', 'Tracing', 'Veto'];
+const versus: [string, (boolean | string)[]][] = [
+  ['Checks the tool call, not the text', [false, true, false, true]],
+  ['Reads the arguments: a refund over 500', [false, false, false, true]],
+  ['Reads the run: refund only after a lookup', [false, false, 'after the fact', true]],
+  ['A person approves before it runs', [false, false, false, true]],
+  ['Same answer every time, no model judging', ['often not', true, false, true]],
+  ['Tells the model why it was stopped', [false, false, false, true]],
+  ['A record of every decision', [false, false, true, true]],
+  ['Learns from your approvals, tested before it changes', [false, false, false, true]],
+];
+
+// Fewer asks over time: a real run on veto-server 0.1.0 from PyPI (2026-12-16), three approvals
+// of damaged refunds up to 250, then generate, shadow and accept. Numbers are from that run.
+const approved = [150, 200, 250];
+const after: [string, string, boolean][] = [
+  ['Refund 240, damaged', 'Allowed', true],
+  ['Refund 251, damaged', 'Asks you', false],
+  ['Refund 240, late', 'Asks you', false],
+];
+const toolWord: Record<string, string> = { lookup_order: 'lookup', issue_refund: 'refund', send_email: 'email' };
+const mark = (v: boolean | string) => (v === true ? '✓' : v === false ? '–' : v);
+const said = (v: boolean | string) => (v === true ? 'yes' : v === false ? 'no' : v);
 const r = veto.results;
 const n = (v: number) => v.toLocaleString('en-US');
 ---
@@ -51,14 +86,14 @@ const n = (v: number) => v.toLocaleString('en-US');
 >
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero__text">
-      <p class="tag"><span class="tag__dot" aria-hidden="true"></span>Open source, for Python agents</p>
+      <p class="tag"><span class="tag__dot" aria-hidden="true"></span>Open source, for Python 3.12+ agents</p>
       <h1 id="hero-title" data-split>Say no before the tool runs.</h1>
       <p class="lede">Veto checks each tool call your AI agent makes, before it runs. Allow, ask a person, or block.</p>
       <div class="hero__do">
         <a class="button" href={path('start/')}><span>Set it up</span></a>
         <a class="button button--quiet" href="#try"><span>Try the demo</span></a>
       </div>
-      <Copy text="pip install veto-guard" />
+      <Copy text="pip install veto-server veto-guard" />
     </div>
     <figure class="panel panel--run" data-hero aria-label="Five calls an agent made, and Veto’s answers">
       <figcaption class="panel__bar">
@@ -106,6 +141,37 @@ const n = (v: number) => v.toLocaleString('en-US');
     </div>
   </section>
 
+
+  <section id="parts" class="pieces" aria-labelledby="parts-title">
+    <header class="head">
+      <h2 id="parts-title">Two pieces</h2>
+      <p>A small library in your agent asks a server you run.</p>
+    </header>
+    <Parts />
+  </section>
+
+  <section id="fits" class="fits" aria-labelledby="fits-title">
+    <header class="head">
+      <h2 id="fits-title">Fits the loop you have</h2>
+      <p>Pick how your agent calls tools.</p>
+    </header>
+    <div class="fits__app" data-tabs>
+      <div class="seg" role="group" aria-label="How your agent calls tools" data-seg>
+        <span class="glide" aria-hidden="true"></span>
+        {fits.map((f, i) => <button type="button" data-tab={f.id} aria-controls={`fit-${f.id}`} aria-pressed={i === 0 ? 'true' : 'false'}>{f.label}</button>)}
+      </div>
+      {fits.map((f, i) => (
+        <div id={`fit-${f.id}`} class="fits__pane" data-pane={f.id} hidden={i > 0}>
+          <pre tabindex="0" aria-label={`${f.label} example`}><Lines text={f.code} /></pre>
+          <div class="fits__side">
+            <p>{f.does}</p>
+            <a class="inline" href={path(f.doc)}>Full example</a>
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
   <section id="try" class="try" aria-labelledby="try-title">
     <header class="head">
       <h2 id="try-title">Now you be the agent</h2>
@@ -123,6 +189,14 @@ const n = (v: number) => v.toLocaleString('en-US');
         </div>
         <button type="button" class="again" data-again hidden>Start a new run</button>
         <noscript><p>The buttons need JavaScript. Beside them is a finished run.</p></noscript>
+        <div class="key">
+          <p class="label">Reading a run</p>
+          <ul>
+            <li data-decision="block"><i aria-hidden="true"></i>Stopped before the line: blocked, the tool never ran</li>
+            <li data-decision="require_approval"><i aria-hidden="true"></i>On the line: waiting for a person</li>
+            <li data-decision="allow"><i aria-hidden="true"></i>Past the line: allowed, the tool ran</li>
+          </ul>
+        </div>
       </div>
       <div class="try__out">
         <div class="answer" data-answer aria-live="polite">
@@ -136,9 +210,9 @@ const n = (v: number) => v.toLocaleString('en-US');
           {example.map((h) => <Row ask={h.call.ask} call={short(h.call)} decision={h.decision} reason={reasonFor(h.decision, h.policies)} />)}
         </ol>
         <template data-row><Row ask="" call="" decision="allow" /></template>
+        <p class="note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
       </div>
     </div>
-    <p class="note">Answers computed ahead of time by Veto’s own engine. Nothing you press is sent anywhere.</p>
   </section>
 
   <section id="can" class="can" aria-labelledby="can-title">
@@ -147,38 +221,118 @@ const n = (v: number) => v.toLocaleString('en-US');
     </header>
     <ul class="bento">
       <li class="card card--wide" data-reveal>
+        <div class="art" aria-hidden="true">
+          <ol class="thread">
+            {example.map((h, i) => (
+              <li data-decision={h.decision} data-joined={String(i === example.length - 1)}>
+                <span class="thread__dot">{h.decision === 'block' ? '✕' : '✓'}</span>
+                <code>{toolWord[h.call.tool] ?? h.call.tool}</code>
+                <small>{answerWord[h.decision]}</small>
+              </li>
+            ))}
+          </ol>
+        </div>
         <h3>Reads the whole run</h3>
-        <p>Refund only after a lookup.</p>
-        <ol class="mini mini--run" aria-hidden="true">
-          {example.map((h) => <li data-decision={h.decision}><code>{signature(h.call)}</code><b>{answerWord[h.decision]}</b></li>)}
-        </ol>
+        <p>A refund, only after a lookup.</p>
       </li>
       <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="ask">
+            <div class="ask__card ask__card--back"></div>
+            <div class="ask__card">
+              <p class="ask__head"><i></i>Needs a person</p>
+              <code>issue_refund("A-1001", 250)</code>
+              <p class="ask__do"><b>Approve</b><b>Deny</b></p>
+            </div>
+            <svg class="ask__cursor" viewBox="0 0 16 22" width="16" height="22"><path d="M1 1v17l4.5-4 3 7 3-1.4-3-6.8H15z" fill="currentColor" stroke="var(--bg)" stroke-width="1.2" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
         <h3>Asks a person</h3>
-        <p>Some calls wait for a human.</p>
-        <p class="mini mini--wait" aria-hidden="true"><code>issue_refund("A-1001", 250)</code><b>Needs a person</b></p>
+        <p>Held calls wait for a yes.</p>
       </li>
       <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="say">
+            <p class="say__b say__b--veto"><span>Veto</span>{capMessage}</p>
+            <p class="say__b say__b--model"><span>Your model</span>I can refund up to 500.</p>
+          </div>
+        </div>
         <h3>Says why</h3>
-        <p>The reason goes back to the model.</p>
-        <p class="mini mini--say" aria-hidden="true">{capMessage}</p>
+        <p>The model reads the reason.</p>
       </li>
       <li class="card" data-reveal>
-        <h3>Rules, not guesses</h3>
-        <p>No AI model decides.</p>
-        <code class="mini mini--code" aria-hidden="true">violation: call.args.amount &gt; 500.0</code>
+        <div class="art" aria-hidden="true">
+          <ul class="same">
+            {[1, 2, 3].map(() => <li><code>issue_refund(900)</code><b>Blocked</b></li>)}
+          </ul>
+        </div>
+        <h3>Same answer, every time</h3>
+        <p>Rules decide. No AI model does.</p>
       </li>
       <li class="card" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="down">
+            <p class="down__link"><span>Agent</span><i></i><span class="down__off">Veto</span></p>
+            <p class="down__out"><svg viewBox="0 0 12 14" width="12" height="14"><rect x="1" y="6" width="10" height="7" rx="2" fill="currentColor"/><path d="M3.5 6V4.5a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Tool not run</p>
+          </div>
+        </div>
         <h3>Fails closed</h3>
-        <p>By default, an error means the tool does not run.</p>
-        <p class="mini mini--wait" aria-hidden="true"><code>Veto can’t be reached</code><b>Not run</b></p>
+        <p>No answer means no call.</p>
       </li>
-      <li class="card" data-reveal>
-        <h3>Guards MCP tools</h3>
-        <p>Sits in front of MCP servers too.</p>
-        <code class="mini mini--code" aria-hidden="true">"veto-shop": mcp_demo/server.py</code>
+      <li class="card card--wide" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="watch">
+            <p class="watch__tag"><svg viewBox="0 0 20 12" width="20" height="12"><path d="M1 6s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="6" r="2.4" fill="currentColor"/></svg>Observe mode</p>
+            <ul>
+              <li><code>issue_refund(900)</code><b class="watch__would">Would block</b><b>Ran</b></li>
+              <li><code>issue_refund(40)</code><b class="watch__ok">Allowed</b><b>Ran</b></li>
+            </ul>
+          </div>
+        </div>
+        <h3>Watch before you enforce</h3>
+        <p>See what it would stop. Nothing is stopped yet.</p>
       </li>
     </ul>
+  </section>
+
+  <section id="learns" class="learns" aria-labelledby="learns-title">
+    <header class="head">
+      <h2 id="learns-title">Fewer asks over time</h2>
+      <p>Approve the same kind of call a few times. Veto offers the rule, so the next one needs nobody.</p>
+    </header>
+    <ol class="story">
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <ul class="stack">
+            {approved.map((a) => <li><span>Refund {a}, damaged</span><b>Approved</b></li>)}
+          </ul>
+        </div>
+        <h3><span>1</span>You approve three alike</h3>
+      </li>
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <div class="offer">
+            <p class="offer__head">Suggested rule</p>
+            <code>damaged, up to 250 → allow</code>
+            <ul>
+              <li>Tested on past calls</li>
+              <li>28 live calls in shadow</li>
+            </ul>
+            <b class="offer__accept">Accept</b>
+          </div>
+        </div>
+        <h3><span>2</span>Veto offers a tested rule</h3>
+      </li>
+      <li class="story__step" data-reveal>
+        <div class="art" aria-hidden="true">
+          <ul class="next">
+            {after.map(([call, answer, auto]) => <li data-auto={String(auto)}><span>{call}</span><b>{answer}</b></li>)}
+          </ul>
+        </div>
+        <h3><span>3</span>Next time, nobody is asked</h3>
+      </li>
+    </ol>
+    <p class="note learns__note">No model decides: the rule is built from the limits your reviewer set, and it is tested before it changes anything. <a class="inline" href={path('docs/suggestions/')}>How suggestions work</a></p>
   </section>
 
   <section id="rules" class="rules" aria-labelledby="rules-title">
@@ -201,6 +355,25 @@ const n = (v: number) => v.toLocaleString('en-US');
     </div>
   </section>
 
+
+  <section id="why" class="why" aria-labelledby="why-title">
+    <header class="head">
+      <h2 id="why-title">Not a filter, not a log</h2>
+      <p>Filters check what the model says. Tracing shows what it did. Veto decides what it may do.</p>
+    </header>
+    <table class="vs">
+      <thead><tr><th scope="col"><span class="sr">What it does</span></th>{kinds.map((k) => <th scope="col">{k}</th>)}</tr></thead>
+      <tbody>
+        {versus.map(([need, cells]) => (
+          <tr>
+            <th scope="row">{need}</th>
+            {cells.map((v) => <td data-yes={String(v)}><span aria-hidden="true">{mark(v)}</span><span class="sr">{said(v)}</span></td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
   <section id="proof" class="proof" aria-labelledby="proof-title">
     <header class="head">
       <h2 id="proof-title">We tried to get past it</h2>
@@ -208,7 +381,7 @@ const n = (v: number) => v.toLocaleString('en-US');
     <div class="proof__card panel">
       <div class="bars">
         <div class="bar" data-bar style={`--v:${r.before.missed / r.before.missed}`}>
-          <p><b>{r.before.missed}</b> unsafe calls got past on the first test run</p>
+          <p><b>{r.before.missed}</b> unsafe calls got past on the first test run, of {r.before.calls}</p>
           <span class="bar__fill"></span>
         </div>
         <div class="bar bar--now" data-bar style={`--v:${r.mismatches / r.before.missed}`}>
@@ -217,11 +390,12 @@ const n = (v: number) => v.toLocaleString('en-US');
         </div>
       </div>
       <ul class="stats">
-        <li><b>{n(r.load_rps)}</b><span>requests a second</span></li>
-        <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks</span></li>
+        <li><b>14 µs</b><span>to evaluate the rules, engine only</span></li>
+        <li><b>{r.load_p99_ms} ms</b><span>or less for 99% of checks through the server</span></li>
+        <li><b>{n(r.load_rps)}</b><span>requests a second, one process</span></li>
         <li><b>{r.calls}</b><span>test calls, run on every push</span></li>
       </ul>
-      <p class="note">One laptop server, runs in memory. We wrote the test calls ourselves. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
+      <p class="note">One laptop, memory store, test calls we wrote ourselves. Version 0.1. <a class="inline" href={links.evals} {...external}>Test log</a> <a class="inline" href={links.benchmarks} {...external}>Benchmarks</a> <a class="inline" href={path('numbers/')}>All the numbers</a></p>
     </div>
   </section>
 

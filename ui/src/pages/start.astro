@@ -1,6 +1,7 @@
 ---
 import End from '../components/End.astro';
 import Lines from '../components/Lines.astro';
+import Parts from '../components/Parts.astro';
 import Base from '../layouts/Base.astro';
 import quickstart from '../data/quickstart.json';
 import { path } from '../site';
@@ -13,7 +14,7 @@ const steps: Step[] = quickstart.steps;
 ---
 <Base
   title="Set up Veto in a few minutes"
-  description="Install Veto, guard a Python tool with one line, see the blocked call, write your first rule and test it. Every command on this page is run in CI."
+  description="Start the Veto server, add veto-guard to your agent, guard every tool, and check it works. Every command on this page is run in CI."
   current="start"
 >
   <div class="start">
@@ -22,7 +23,8 @@ const steps: Step[] = quickstart.steps;
     </nav>
     <div class="start__body">
       <h1>Set it up</h1>
-      <p class="lede">The first three steps guard your first tool. Every command below is run in CI, in a clean environment.</p>
+      <p class="lede">Two terminals: one runs Veto, the other is your agent. Every command below is run in CI, in a clean environment.</p>
+      <Parts />
       <ol class="steps">
         {steps.map((s) => (
           <li id={s.id}>
