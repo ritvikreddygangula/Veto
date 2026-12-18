@@ -418,6 +418,18 @@ html:not(.js) .theme { display: none; }
 .close__title { max-width: 30ch; font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.875rem); line-height: 1.3; letter-spacing: -0.01em; }
 .close__do { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
 
+/* Contact: one card per way to reach the maker. */
+.contact { padding: 0 var(--edge) var(--space); }
+.contact__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0.75rem; }
+.contact__card { position: relative; display: grid; gap: 0.4rem; height: 100%; padding: 1.25rem 3rem 1.25rem 1.35rem; border-radius: var(--r-l); background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair); overflow: clip; transition: background 0.3s, scale 0.45s var(--spring); }
+.contact__card::before { content: ''; position: absolute; left: 0; top: 1.1rem; bottom: 1.1rem; width: var(--line-w); border-radius: 2px; background: var(--line); scale: 1 0; transform-origin: top; transition: scale 0.35s var(--out); }
+.contact__card b { font-weight: 560; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.contact__card i { position: absolute; right: 1.35rem; top: 50%; translate: 0 -50%; font-style: normal; color: var(--soft); transition: translate 0.4s var(--out), color 0.3s; }
+.contact__card:hover { background: var(--panel-2); }
+.contact__card:hover::before { scale: 1 1; }
+.contact__card:hover i { translate: 0.25rem -50%; color: var(--ink); }
+.contact__card:active { scale: 0.98; }
+
 /* Footer */
 .foot { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 2rem; padding: 3rem var(--edge) 2rem; border-top: 1px solid var(--hair); font-size: 0.9375rem; }
 .foot__brand p { margin-top: 0.75rem; color: var(--soft); }

@@ -1,7 +1,7 @@
 ---
 // The closing call to action and the footer, shared by every page.
 import Copy from './Copy.astro';
-import { links, path, external } from '../site';
+import { links, path, external, contact, away } from '../site';
 interface Props { next: { label: string; href: string } }
 const { next } = Astro.props;
 ---
@@ -12,6 +12,23 @@ const { next } = Astro.props;
     <a class="button" href={path(next.href)}><span>{next.label}</span></a>
     <Copy text="pip install veto-server veto-guard" />
   </div>
+</section>
+<section id="contact" class="contact" aria-labelledby="contact-title">
+  <header class="head">
+    <h2 id="contact-title">Talk to the person who made it</h2>
+    <p>Using Veto, stuck on a rule, or want something it doesn't do yet? Write to me. I read everything.</p>
+  </header>
+  <ul class="contact__list">
+    {contact.map((c) => (
+      <li>
+        <a class="contact__card" href={c.href} {...away(c.href)}>
+          <span class="label">{c.label}</span>
+          <b>{c.handle}</b>
+          <i aria-hidden="true">→</i>
+        </a>
+      </li>
+    ))}
+  </ul>
 </section>
 <footer class="foot">
   <div class="foot__brand">
@@ -25,6 +42,7 @@ const { next } = Astro.props;
       <li><a class="link" href={path('#try')}>Try it</a></li>
       <li><a class="link" href={path('#rules')}>Rules</a></li>
       <li><a class="link" href={path('start/')}>Set it up</a></li>
+      <li><a class="link" href={path('#contact')}>Contact</a></li>
     </ul>
   </nav>
   <nav class="foot__col" aria-label="Code">

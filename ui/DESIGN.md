@@ -67,6 +67,7 @@ Home    hero        headline, one sentence, two actions, pip install | a live ru
         rules       on navy: six rules in plain words | the YAML Veto reads
         proof       23 unsafe calls got past, a bar; then 0, counting down; three measured numbers
         close       "Veto" with the line through it, what the word means, the two actions
+        contact     one card per way to reach the maker (email, X, GitHub), from `contact` in site.ts
 Set up              sticky step index | the steps
 404                 one row: this address, blocked
 ```
