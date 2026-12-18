@@ -17,7 +17,9 @@ const ld = {
   programmingLanguage: 'Python',
   license: 'https://opensource.org/license/mit',
 };
-const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['Docs', path('docs/')], ['GitHub', links.github]];
+// The contact row sits at the bottom of every page that has one; the 404 sends you home for it.
+const contactHref = Astro.slots.has('after') ? '#contact' : path('#contact');
+const nav: [string, string][] = [['How it works', path('#how')], ['Try it', path('#try')], ['Rules', path('#rules')], ['Proof', path('#proof')], ['Docs', path('docs/')], ['Contact', contactHref], ['GitHub', links.github]];
 ---
 <!doctype html>
 <html lang="en">
