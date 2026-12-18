@@ -18,7 +18,7 @@ export const contact: { label: string; handle: string; href: string }[] = [
   { label: 'Email', handle: 'ritvikreddygangula@gmail.com', href: 'mailto:ritvikreddygangula@gmail.com?subject=Veto' },
   { label: 'X', handle: '@ritvikreddyg', href: 'https://x.com/ritvikreddyg' },
   { label: 'GitHub', handle: '@ritvikreddygangula', href: 'https://github.com/ritvikreddygangula' },
-  // { label: 'Portfolio', handle: 'yoursite.dev', href: 'https://yoursite.dev' },
+  { label: 'Portfolio', handle: 'ritvikreddy.dev', href: 'https://ritvikreddy.dev' },
 ];
 
 export const answerWord: Record<Decision, string> = {
