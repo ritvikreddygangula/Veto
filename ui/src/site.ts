@@ -13,6 +13,14 @@ export const links = {
   benchmarks: 'https://github.com/ritvikreddygangula/Veto/blob/main/docs/BENCHMARKS.md',
 };
 
+/** Ways to reach the person who makes Veto, in the order they show. Leave one out to hide it. */
+export const contact: { label: string; handle: string; href: string; icon: 'mail' | 'x' | 'github' | 'web' }[] = [
+  { label: 'Email', handle: 'ritvikreddygangula@gmail.com', href: 'mailto:ritvikreddygangula@gmail.com?subject=Veto', icon: 'mail' },
+  { label: 'X', handle: '@ritvikreddyg', href: 'https://x.com/ritvikreddyg', icon: 'x' },
+  { label: 'GitHub', handle: '@ritvikreddygangula', href: 'https://github.com/ritvikreddygangula', icon: 'github' },
+  { label: 'Portfolio', handle: 'ritvikreddy.dev', href: 'https://ritvikreddy.dev', icon: 'web' },
+];
+
 export const answerWord: Record<Decision, string> = {
   allow: 'Allowed',
   block: 'Blocked',

@@ -172,7 +172,7 @@ test('on a phone, the menu reaches every section and closes after a pick', async
   assert.equal(await page.locator('.top__nav').isVisible(), false);
   await page.click('[data-menu] summary');
   const links = page.locator('[data-menu] nav a');
-  assert.deepEqual(await links.allTextContents(), ['How it works', 'Try it', 'Rules', 'Proof', 'Docs', 'GitHub']);
+  assert.deepEqual(await links.allTextContents(), ['How it works', 'Try it', 'Rules', 'Proof', 'Docs', 'Contact', 'GitHub']);
   await links.filter({ hasText: 'Rules' }).click();
   await page.waitForURL(/#rules$/);
   assert.equal(await page.locator('[data-menu]').getAttribute('open'), null);

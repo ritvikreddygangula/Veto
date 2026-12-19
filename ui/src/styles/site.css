@@ -418,6 +418,15 @@ html:not(.js) .theme { display: none; }
 .close__title { max-width: 30ch; font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.875rem); line-height: 1.3; letter-spacing: -0.01em; }
 .close__do { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
 
+/* Contact: one quiet row of icons, its own small section. */
+.contact { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem 1.25rem; padding: 0 var(--edge) clamp(2.5rem, 5vw, 4rem); text-align: center; }
+.contact__title { font-family: var(--sans); font-size: 0.9375rem; font-weight: 500; color: var(--soft); text-wrap: balance; }
+.contact__list { display: flex; gap: 0.5rem; }
+.contact__icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--r-pill); background: var(--panel); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); transition: background 0.3s, box-shadow 0.3s, scale 0.45s var(--spring); }
+.contact__icon svg { width: 1.15rem; height: 1.15rem; }
+.contact__icon:hover { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 -2px 0 var(--line); }
+.contact__icon:active { scale: 0.94; }
+
 /* Footer */
 .foot { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 2rem; padding: 3rem var(--edge) 2rem; border-top: 1px solid var(--hair); font-size: 0.9375rem; }
 .foot__brand p { margin-top: 0.75rem; color: var(--soft); }

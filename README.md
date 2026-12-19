@@ -48,14 +48,12 @@ No model writes the rule. It is built from the limits your reviewers set, then t
 ## Docs
 
 **Start**
-
 - [Docs home](https://veto.ritvikreddy.dev/docs/)
 - [5-minute quickstart](https://veto.ritvikreddy.dev/start/)
 - [Observe first](https://veto.ritvikreddy.dev/docs/observe-mode/)
 - [Try it from a clone](https://veto.ritvikreddy.dev/docs/from-a-clone/)
 
 **Write rules**
-
 - [Rules](https://veto.ritvikreddy.dev/docs/rules/)
 - [Trusted facts](https://veto.ritvikreddy.dev/docs/trusted-context/)
 - [Rules that help you write rules](https://veto.ritvikreddy.dev/docs/rule-assistant/)
@@ -64,7 +62,6 @@ No model writes the rule. It is built from the limits your reviewers set, then t
 - [Rule suggestions](https://veto.ritvikreddy.dev/docs/suggestions/)
 
 **Connect your agent**
-
 - [Python SDK](https://veto.ritvikreddy.dev/docs/python-sdk/)
 - [OpenAI and Anthropic tool loops](https://veto.ritvikreddy.dev/docs/integrations/tool-loop/)
 - [LangChain and LangGraph](https://veto.ritvikreddy.dev/docs/integrations/langchain/)
@@ -72,7 +69,6 @@ No model writes the rule. It is built from the limits your reviewers set, then t
 - [MCP proxy](https://veto.ritvikreddy.dev/docs/integrations/mcp-proxy/)
 
 **Run it**
-
 - [Dashboard](https://veto.ritvikreddy.dev/docs/dashboard/)
 - [Approvals](https://veto.ritvikreddy.dev/docs/approvals/)
 - [Deploying](https://veto.ritvikreddy.dev/docs/deploying/)
@@ -81,6 +77,4 @@ The numbers behind the claims above are on [https://veto.ritvikreddy.dev/numbers
 
 ## From a clone
 
-`make install`, then `make test` and `make walkthrough`. [Details](https://veto.ritvikreddy.dev/docs/from-a-clone/).
-
-MIT licensed. Design notes: [docs/DECISIONS.md](docs/DECISIONS.md).
+`make install`, then `make test` and `make walkthrough`. [Details](https://veto.ritvikreddy.dev/docs/from-a-clone/). MIT licensed. Design notes: [docs/DECISIONS.md](docs/DECISIONS.md).
